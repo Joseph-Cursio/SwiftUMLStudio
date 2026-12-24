@@ -29,9 +29,9 @@ private struct StateMachineObservedTransition {
     let funcName: String
     let propertyName: String
     let rhsCaseName: String
+    /// The case of the switch over the property that the assignment is in, or nil if it is in none.
     let switchCaseName: String?
     let switchGuardText: String?
-    let switchSubjectMatches: Bool
 }
 
 final class StateMachineExtractor: TypeStackVisitor {
@@ -169,16 +169,18 @@ final class StateMachineExtractor: TypeStackVisitor {
             guard let propertyName = Self.propertyName(from: ExprSyntax(lhs)),
                   let rhsCase = Self.enumCaseFromMemberAccess(ExprSyntax(rhs)) else { continue }
 
-            let activeSwitch = switchStack.last { $0.currentCaseName != nil }
-            let matches = activeSwitch?.subjectPropertyName == propertyName
+            // The innermost switch over the property says where the assignment starts from, whatever
+            // other switches are between them, such as one over an event (#316).
+            let activeSwitch = switchStack.last {
+                $0.subjectPropertyName == propertyName && $0.currentCaseName != nil
+            }
             observedTransitions.append(ObservedTransition(
                 typeName: typeName,
                 funcName: funcName,
                 propertyName: propertyName,
                 rhsCaseName: rhsCase,
                 switchCaseName: activeSwitch?.currentCaseName,
-                switchGuardText: activeSwitch?.currentGuardText,
-                switchSubjectMatches: matches
+                switchGuardText: activeSwitch?.currentGuardText
             ))
         }
         return .visitChildren
@@ -263,7 +265,7 @@ final class StateMachineExtractor: TypeStackVisitor {
         propertyName: String
     ) -> ClassifiedTransitions? {
         let switched: [StateTransition] = group.compactMap { obs in
-            guard obs.switchSubjectMatches, let from = obs.switchCaseName else { return nil }
+            guard let from = obs.switchCaseName else { return nil }
             return StateTransition(
                 from: from, toState: obs.rhsCaseName,
                 trigger: obs.funcName, guardText: obs.switchGuardText
@@ -277,7 +279,7 @@ final class StateMachineExtractor: TypeStackVisitor {
             return ClassifiedTransitions(transitions: Self.uniqued(switched), confidence: confidence, notes: notes)
         }
         let unknown: [StateTransition] = group.compactMap { obs in
-            guard !obs.switchSubjectMatches else { return nil }
+            guard obs.switchCaseName == nil else { return nil }
             return StateTransition(from: "*", toState: obs.rhsCaseName, trigger: obs.funcName)
         }
         guard !unknown.isEmpty else { return nil }

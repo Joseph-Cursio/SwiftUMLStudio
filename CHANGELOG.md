@@ -134,6 +134,13 @@ do not.
 
 ### Fixed — Bridge
 
+- **State diagrams keep the source of a transition in a nested switch**
+  (#316). An assignment under `case .start:` of a `switch event`, itself
+  inside `case .idle:` of a `switch phase`, lost its source. A machine
+  written only that way had low confidence, its arrows drawn from `[*]`,
+  and a note that there was no switch over `phase`. In one written partly
+  that way those transitions were left out. The source is now the case of
+  the innermost switch over the property being assigned.
 - **`--package` names a directory with no `Package.swift` in words (#282).**
   `classdiagram`, `deps` and `component` printed
   `Error: swiftToolFailed(exitStatus: 1, stderr: "error: Could not find

@@ -562,10 +562,6 @@ Feature: A state machine is an enum property and the code that assigns it
         | in a switch over the property inside another | last  | phase   | .idle |
         | in a switch over a Bool inside a case        | phase | isReady | true  |
 
-    # Today the inner switch's case hides the outer one, so this has low confidence and the source *, and the note says
-    # there is no switch over phase.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/316
-    @wip
     Scenario: The source is known in a switch over another enum inside a case
       Given the Swift source:
         """swift
