@@ -392,7 +392,7 @@ swiftumlbridge activity Sources/ --entry MyService.run --config ./configs/diagra
 
 ### state
 
-Detect state machines in Swift source and render the selected one as a state diagram. A state machine is recognized when an `enum` with no associated values is held as a property on another type and mutated via `switch`-based assignment.
+Detect state machines in Swift source and render the selected one as a state diagram. A state machine is recognized when an `enum` with no associated values is held as a property on another type and assigned in that type's functions. Assignments in a `switch` over the property give the higher confidence levels; see [the user guide](user-guide.md#generating-state-machine-diagrams).
 
 ```
 swiftumlbridge state [<paths>...] [--list | --state HostType.EnumType] [options]

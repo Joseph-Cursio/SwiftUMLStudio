@@ -1,0 +1,127 @@
+import Gherkin
+import SwiftUMLBridgeFramework
+
+/// The steps the features in Specs/Features use, exactly those Specs/STEPS.md lists. A new phrase
+/// goes in both.
+enum BridgeSteps {
+    static func registry() throws -> StepRegistry<BridgeWorld> {
+        var registry = StepRegistry<BridgeWorld>()
+        try defineSourceSteps(in: &registry)
+        try defineCandidateSteps(in: &registry)
+        try defineStateAndTransitionSteps(in: &registry)
+        return registry
+    }
+
+    // MARK: - Swift source
+
+    private static func defineSourceSteps(in registry: inout StepRegistry<BridgeWorld>) throws {
+        try registry.define("the Swift source:") { world, context in
+            try world.write(context.docString().content)
+        }
+        try registry.define("the Swift file {string}:") { world, context in
+            try world.write(context.docString().content, to: context.text(at: 0))
+        }
+    }
+
+    // MARK: - State machines
+
+    private static func defineCandidateSteps(in registry: inout StepRegistry<BridgeWorld>) throws {
+        try registry.define("the candidates are:") { world, context in
+            try check(
+                world.candidates(),
+                against: context.dataTable(),
+                columns: [
+                    Column("candidate") { $0.identifier },
+                    Column("confidence") { $0.confidence.rawValue },
+                    Column("note", isOptional: true) { $0.notes.joined(separator: " ") },
+                ],
+                what: "The candidates"
+            )
+        }
+        try registry.define("there are no candidates") { world, _ in
+            let found = try world.candidates().map(\.identifier)
+            try expect(found.isEmpty, "The candidates are: \(found.joined(separator: ", ")).")
+        }
+        try registry.define("the candidate {word} has {word} confidence") { world, context in
+            let candidate = try world.nameCandidate(context.text(at: 0))
+            try expectEqual(
+                candidate.confidence.rawValue,
+                context.text(at: 1),
+                what: "The confidence of \(candidate.identifier)"
+            )
+        }
+    }
+
+    private static func defineStateAndTransitionSteps(in registry: inout StepRegistry<BridgeWorld>) throws {
+        try registry.define("its states are:") { world, context in
+            let candidate = try world.candidateNamedLast()
+            try check(
+                candidate.states,
+                against: context.dataTable(),
+                columns: [
+                    Column("state") { $0.name },
+                    Column("initial") { $0.isInitial ? "yes" : "" },
+                    Column("final") { $0.isFinal ? "yes" : "" },
+                ],
+                what: "The states of \(candidate.identifier)"
+            )
+        }
+        try registry.define("its transitions are:") { world, context in
+            let candidate = try world.candidateNamedLast()
+            let table = try context.dataTable()
+            // A guard the table has no column for would be left out of the documentation unnoticed.
+            let hasGuard = candidate.transitions.contains { $0.guardText != nil }
+            try check(
+                candidate.transitions,
+                against: table,
+                columns: [
+                    Column("from") { $0.from },
+                    Column("to") { $0.toState },
+                    Column("trigger") { $0.trigger ?? "" },
+                    Column("guard", isOptional: !hasGuard) { $0.guardText ?? "" },
+                ],
+                what: "The transitions of \(candidate.identifier)"
+            )
+        }
+    }
+
+    // MARK: - Tables
+
+    /// A column a table can have, and what goes in it for each row.
+    private struct Column<Row> {
+        let name: String
+        let isOptional: Bool
+        let value: (Row) -> String
+
+        init(_ name: String, isOptional: Bool = false, value: @escaping (Row) -> String) {
+            self.name = name
+            self.isOptional = isOptional
+            self.value = value
+        }
+    }
+
+    /// Checks that `table` has a row for each of `rows`, in order, under a header that names
+    /// `columns` in order. It may leave out only an optional column.
+    private static func check<Row>(
+        _ rows: [Row],
+        against table: DataTable,
+        columns: [Column<Row>],
+        what: String
+    ) throws {
+        let header = table.header ?? []
+        let used = columns.filter { !$0.isOptional || header.contains($0.name) }
+        try expectEqual(header, used.map(\.name), what: "The columns of the table")
+        let actual = rows.map { row in used.map { $0.value(row) } }
+        try expectEqual(rows: actual, Array(table.rows.dropFirst()), what: what, header: header)
+    }
+}
+
+private extension StepContext {
+    /// The value of the `{string}` or `{word}` parameter at `index`.
+    func text(at index: Int) throws -> String {
+        switch arguments[index] {
+        case let .string(text), let .word(text): return text
+        default: throw StepFailure("Parameter \(index + 1) of \"\(step.text)\" isn't text.")
+        }
+    }
+}
