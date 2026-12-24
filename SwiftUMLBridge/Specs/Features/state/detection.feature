@@ -403,8 +403,8 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate | confidence | note                                                                  |
-        | Job.Phase | low        | No switch statement found over phase; transition sources are unknown. |
+        | candidate | confidence | note                                                                                    |
+        | Job.Phase | low        | No assignment to phase has a known source, usually because none is in a switch over it. |
       And the candidate Job.Phase has low confidence
       And its transitions are:
         | from | to      | trigger |
@@ -436,7 +436,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | An assignment after the switch | var phase: Phase = .idle                          | switch phase { case .idle: break; case .running: break }; phase = .running |
         | The same assignment twice      | var phase: Phase = .idle                          | if isReady { phase = .running } else { phase = .running }                  |
 
-    # There is a switch over the property, whatever the note says, but default doesn't say which cases it stands for.
+    # There is a switch over the property, but default doesn't say which cases it stands for.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/315
     @undecided
     Scenario: An assignment in the switch's default gives low confidence
@@ -454,8 +454,8 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate | confidence | note                                                                  |
-        | Job.Phase | low        | No switch statement found over phase; transition sources are unknown. |
+        | candidate | confidence | note                                                                                    |
+        | Job.Phase | low        | No assignment to phase has a known source, usually because none is in a switch over it. |
       And the candidate Job.Phase has low confidence
       And its transitions are:
         | from | to      | trigger |
@@ -562,10 +562,6 @@ Feature: A state machine is an enum property and the code that assigns it
         | in a switch over the property inside another | last  | phase   | .idle |
         | in a switch over a Bool inside a case        | phase | isReady | true  |
 
-    # Today the inner switch's case hides the outer one, so this has low confidence and the source *, and the note says
-    # there is no switch over phase.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/316
-    @wip
     Scenario: The source is known in a switch over another enum inside a case
       Given the Swift source:
         """swift
@@ -658,10 +654,88 @@ Feature: A state machine is an enum property and the code that assigns it
         | from | to   | trigger |
         | idle | done | step    |
 
-    # Today only the first case is a source, idle.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/317
-    @wip
-    Scenario: A switch case that lists several cases is a transition from each
+    Scenario: A switch case that lists several cases is a transition from each, with its own guard
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, failed, running }
+        final class Job {
+            var phase: Phase = .idle
+            var isReady = true
+            func start() {
+                switch phase {
+                case .idle, .paused, .failed where isReady: phase = .running
+                case .failed, .running: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from   | to      | trigger | guard   |
+        | idle   | running | start   |         |
+        | paused | running | start   |         |
+        | failed | running | start   | isReady |
+
+    Scenario: A switch case that falls through to the next is a source of its transitions too
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle:
+                    print("first start")
+                    fallthrough
+                case .paused:
+                    phase = .running
+                case .running:
+                    phase = .done
+                case .done:
+                    break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | step    |
+        | paused  | running | step    |
+        | running | done    | step    |
+
+    # default stands for other cases too, so its transitions have no known source, and are left out as any such are.
+    Scenario: Falling through reaches only the next case of the same switch, and not default
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        enum Event { case start, resume }
+        final class Job {
+            var phase: Phase = .idle
+            func handle(_ event: Event) {
+                switch phase {
+                case .idle:
+                    switch event {
+                    case .start: fallthrough
+                    case .resume: phase = .running
+                    }
+                case .paused:
+                    phase = .done
+                case .running:
+                    fallthrough
+                default:
+                    phase = .idle
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from   | to      | trigger |
+        | idle   | running | handle  |
+        | paused | done    | handle  |
+
+    Scenario: A switch over the property inside another over it gives the source
       Given the Swift source:
         """swift
         enum Phase { case idle, paused, running }
@@ -669,7 +743,11 @@ Feature: A state machine is an enum property and the code that assigns it
             var phase: Phase = .idle
             func start() {
                 switch phase {
-                case .idle, .paused: phase = .running
+                case .idle, .paused:
+                    switch phase {
+                    case .paused: phase = .running
+                    default: phase = .paused
+                    }
                 case .running: break
                 }
             }
@@ -678,21 +756,207 @@ Feature: A state machine is an enum property and the code that assigns it
       Then the candidate Job.Phase has high confidence
       And its transitions are:
         | from   | to      | trigger |
-        | idle   | running | start   |
         | paused | running | start   |
+        | idle   | paused  | start   |
 
-    # Today the first is no candidate, and the second has low confidence and the source *.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/318
-    @wip
-    Scenario Outline: A case can be written with its enum's name in <place>
+    Scenario: An assignment after another in the same case starts from the state assigned
       Given the Swift source:
         """swift
-        enum Phase { case idle, running }
+        enum Phase { case idle, loading, done, failed }
         final class Job {
             var phase: Phase = .idle
-            func start() {
+            func load() async {
                 switch phase {
-                case <source>: phase = <destination>
+                case .idle:
+                    phase = .loading
+                    if await fetch() {
+                        phase = .done
+                    } else {
+                        phase = .failed
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+        | loading | failed  | load    |
+
+    Scenario: So does one in a switch over something else
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    phase = .loading
+                    switch await fetch() {
+                    case .success: phase = .done
+                    case .failure: phase = .failed
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+        | loading | failed  | load    |
+
+    Scenario: One after an if starts from wherever its branches end
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    if cached {
+                        phase = .loading
+                    } else if offline {
+                        phase = .failed
+                        return
+                    }
+                    phase = .done
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | idle    | failed  | load    |
+        | loading | done    | load    |
+        | idle    | done    | load    |
+
+    Scenario: One in a catch starts from where an error was thrown
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    do {
+                        phase = .loading
+                        try await fetch()
+                        phase = .done
+                    } catch {
+                        phase = .failed
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+        | loading | failed  | load    |
+
+    Scenario: One in a loop also starts from where the loop left off
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    while await hasNext() {
+                        phase = .loading
+                        await fetch()
+                        phase = .done
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+        | done    | loading | load    |
+
+    Scenario: One in a closure starts from the state where the closure is written
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() {
+                switch phase {
+                case .idle:
+                    phase = .loading
+                    fetch { phase = .done }
+                    log()
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+
+    Scenario: Falling through carries the state assigned
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    phase = .loading
+                    fallthrough
+                case .loading:
+                    phase = .done
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+
+    Scenario: A value that is not a written case leaves the state unknown on its path only
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    if let saved { phase = saved }
+                    phase = .loading
+                case .loading:
+                    phase = await next()
+                    phase = .failed
                 default: break
                 }
             }
@@ -701,12 +965,112 @@ Feature: A state machine is an enum property and the code that assigns it
       Then the candidate Job.Phase has high confidence
       And its transitions are:
         | from | to      | trigger |
+        | idle | loading | load    |
+
+    Scenario: A value that is thrown instead is not assigned
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .loading:
+                    do {
+                        phase = try await next()
+                    } catch {
+                        phase = .failed
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to     | trigger |
+        | loading | failed | load    |
+
+    Scenario: A nested switch that only reads the property leaves its state as it was
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    switch phase {
+                    case .idle: log("start")
+                    case .loading, .done, .failed: log("again")
+                    }
+                    phase = .loading
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | loading | load    |
+
+    # The property and the enum may be declared anywhere in the file.
+    Scenario Outline: A case can be written with its enum's name in <place>
+      Given the Swift source:
+        """swift
+        final class Job {
+            func start() {
+                switch phase {
+                case <source>: phase = <destination>
+                default: break
+                }
+            }
+            var phase: Phase = .idle
+            enum Phase { case idle, running }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
         | idle | running | start   |
 
       Examples:
-        | place          | source     | destination   |
-        | the assignment | .idle      | Phase.running |
-        | the switch     | Phase.idle | .running      |
+        | place                         | source          | destination       |
+        | the assignment                | .idle           | Phase.running     |
+        | the switch                    | Phase.idle      | .running          |
+        | both, with the type around it | Self.Phase.idle | Job.Phase.running |
+
+    # The value may be any case, and Swift reads a static property only when the code runs.
+    Scenario Outline: <value> isn't a written case, so assigning it is no transition
+      Given the Swift source:
+        """swift
+        enum Phase {
+            case idle, running
+            static let start = Phase.idle
+        }
+        final class Job {
+            func copy(other: Job) {
+                switch phase {
+                case .idle: phase = <value>
+                case .running: phase = .idle
+                }
+            }
+            var phase: Phase = .idle
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to   | trigger |
+        | running | idle | copy    |
+
+      Examples:
+        | value                                  |
+        | other.phase                            |
+        | Defaults.running                       |
+        | Phase.start                            |
+        | .running == last ? .idle : next()      |
+        | Phase.running == last ? .idle : next() |
 
   Rule: The first case is the initial state, and a case named as an end can be a final one
 
@@ -761,6 +1125,29 @@ Feature: A state machine is an enum property and the code that assigns it
         | failed |         |       |
         | done   |         |       |
         | error  |         |       |
+
+    Scenario: A transition from a final state to itself doesn't leave it
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, error }
+        final class Job {
+            var phase: Phase = .idle
+            func fail() {
+                switch phase {
+                case .idle, .error: phase = .error
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state | initial | final |
+        | idle  | yes     |       |
+        | error |         | yes   |
+      And its transitions are:
+        | from  | to    | trigger |
+        | idle  | error | fail    |
+        | error | error | fail    |
 
     # The diagram's start arrow points at idle, though every Job starts running.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/319
@@ -832,6 +1219,85 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | paused  | step    |
         | idle    | running | step    |
         | running | idle    | step    |
+
+    Scenario: Falling through skips the other clauses
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                #if DEBUG
+                case .idle: fallthrough
+                #else
+                case .paused: phase = .done
+                #endif
+                case .running: phase = .paused
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to     | trigger |
+        | paused  | done   | step    |
+        | idle    | paused | step    |
+        | running | paused | step    |
+
+    Scenario: Falling through reaches the first case of every clause
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle: fallthrough
+                #if DEBUG
+                case .paused: phase = .running
+                #else
+                case .running: phase = .done
+                #endif
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | step    |
+        | paused  | running | step    |
+        | idle    | done    | step    |
+        | running | done    | step    |
+
+    Scenario: Falling through an #if with no #else reaches the case after it too
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle: fallthrough
+                #if DEBUG
+                case .paused: phase = .running
+                #endif
+                case .running: phase = .done
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | step    |
+        | paused  | running | step    |
+        | idle    | done    | step    |
+        | running | done    | step    |
 
     Scenario: An associated value in any clause rules the enum out
       Given the Swift source:

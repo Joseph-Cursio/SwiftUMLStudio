@@ -134,6 +134,34 @@ do not.
 
 ### Fixed — Bridge
 
+- **State diagrams no longer take the start of a longer value for the state
+  assigned.** `phase = .done == last ? .idle : .running` was drawn as a
+  transition to `done`.
+- **State diagrams read a case written with its enum's name** (#318).
+  `phase = Phase.running` was no transition, and `case Phase.idle:` lost
+  the state it starts from. `Job.Phase.running` is read too.
+- **A second assignment in a switch case is drawn from the state just
+  assigned** (#323). `case .idle: phase = .loading`, then `phase = .done`
+  once the work is over, drew both arrows from `idle`. The state is now
+  followed through `if`, `guard`, `switch`, `do`/`catch`, loops and
+  `fallthrough`, so existing diagrams can lose a wrong arrow and gain the
+  right one.
+- **A state diagram's end state can have a transition to itself.** A `done`
+  or `error` state that a function also assigned while already in it, as
+  `case .running, .done: phase = .done` does, lost its end marker.
+- **State diagrams draw a transition from every case a switch case lists**
+  (#317). `case .idle, .paused: phase = .running` was drawn from `idle`
+  only, with high confidence and nothing said. It is now a transition from
+  each, with the `where` clause on the one case it belongs to. A case that
+  ends in `fallthrough` is also a source of the next case's transitions,
+  unless that is `default:`.
+- **State diagrams keep the source of a transition in a nested switch**
+  (#316). An assignment under `case .start:` of a `switch event`, itself
+  inside `case .idle:` of a `switch phase`, lost its source. A machine
+  written only that way had low confidence, its arrows drawn from `[*]`,
+  and a note that there was no switch over `phase`. In one written partly
+  that way those transitions were left out. The source is now the case of
+  the innermost switch over the property being assigned.
 - **`--package` names a directory with no `Package.swift` in words (#282).**
   `classdiagram`, `deps` and `component` printed
   `Error: swiftToolFailed(exitStatus: 1, stderr: "error: Could not find
