@@ -35,7 +35,7 @@ struct StateMachineExtractorEdgeCaseTests {
         #expect(models.count == 1)
         #expect(models.first?.confidence == .low)
         #expect(models.first?.transitions.allSatisfy { $0.from == "*" } == true)
-        #expect(models.first?.notes.contains { $0.contains("No switch statement") } == true)
+        #expect(models.first?.notes.contains { $0.contains("has a known source") } == true)
     }
 
     @Test("switch on a different property yields low-confidence candidate")

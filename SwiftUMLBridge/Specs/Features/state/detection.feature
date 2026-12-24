@@ -403,8 +403,8 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate | confidence | note                                                                  |
-        | Job.Phase | low        | No switch statement found over phase; transition sources are unknown. |
+        | candidate | confidence | note                                                                                    |
+        | Job.Phase | low        | No assignment to phase has a known source, usually because none is in a switch over it. |
       And the candidate Job.Phase has low confidence
       And its transitions are:
         | from | to      | trigger |
@@ -436,7 +436,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | An assignment after the switch | var phase: Phase = .idle                          | switch phase { case .idle: break; case .running: break }; phase = .running |
         | The same assignment twice      | var phase: Phase = .idle                          | if isReady { phase = .running } else { phase = .running }                  |
 
-    # There is a switch over the property, whatever the note says, but default doesn't say which cases it stands for.
+    # There is a switch over the property, but default doesn't say which cases it stands for.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/315
     @undecided
     Scenario: An assignment in the switch's default gives low confidence
@@ -454,8 +454,8 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate | confidence | note                                                                  |
-        | Job.Phase | low        | No switch statement found over phase; transition sources are unknown. |
+        | candidate | confidence | note                                                                                    |
+        | Job.Phase | low        | No assignment to phase has a known source, usually because none is in a switch over it. |
       And the candidate Job.Phase has low confidence
       And its transitions are:
         | from | to      | trigger |
@@ -757,10 +757,8 @@ Feature: A state machine is an enum property and the code that assigns it
       And its transitions are:
         | from   | to      | trigger |
         | paused | running | start   |
+        | idle   | paused  | start   |
 
-    # Today the last two are drawn from idle.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/323
-    @wip
     Scenario: An assignment after another in the same case starts from the state assigned
       Given the Swift source:
         """swift
@@ -788,6 +786,234 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | loading | load    |
         | loading | done    | load    |
         | loading | failed  | load    |
+
+    Scenario: So does one in a switch over something else
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    phase = .loading
+                    switch await fetch() {
+                    case .success: phase = .done
+                    case .failure: phase = .failed
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+        | loading | failed  | load    |
+
+    Scenario: One after an if starts from wherever its branches end
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    if cached {
+                        phase = .loading
+                    } else if offline {
+                        phase = .failed
+                        return
+                    }
+                    phase = .done
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | idle    | failed  | load    |
+        | loading | done    | load    |
+        | idle    | done    | load    |
+
+    Scenario: One in a catch starts from where an error was thrown
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    do {
+                        phase = .loading
+                        try await fetch()
+                        phase = .done
+                    } catch {
+                        phase = .failed
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+        | loading | failed  | load    |
+
+    Scenario: One in a loop also starts from where the loop left off
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    while await hasNext() {
+                        phase = .loading
+                        await fetch()
+                        phase = .done
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+        | done    | loading | load    |
+
+    Scenario: One in a closure starts from the state where the closure is written
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() {
+                switch phase {
+                case .idle:
+                    phase = .loading
+                    fetch { phase = .done }
+                    log()
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+
+    Scenario: Falling through carries the state assigned
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    phase = .loading
+                    fallthrough
+                case .loading:
+                    phase = .done
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+
+    Scenario: A value that is not a written case leaves the state unknown on its path only
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    if let saved { phase = saved }
+                    phase = .loading
+                case .loading:
+                    phase = await next()
+                    phase = .failed
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | loading | load    |
+
+    Scenario: A value that is thrown instead is not assigned
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .loading:
+                    do {
+                        phase = try await next()
+                    } catch {
+                        phase = .failed
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to     | trigger |
+        | loading | failed | load    |
+
+    Scenario: A nested switch that only reads the property leaves its state as it was
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    switch phase {
+                    case .idle: log("start")
+                    case .loading, .done, .failed: log("again")
+                    }
+                    phase = .loading
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | loading | load    |
 
     # Today the first is no candidate, and the second has low confidence and the source *.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/318

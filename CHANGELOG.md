@@ -134,6 +134,12 @@ do not.
 
 ### Fixed — Bridge
 
+- **A second assignment in a switch case is drawn from the state just
+  assigned** (#323). `case .idle: phase = .loading`, then `phase = .done`
+  once the work is over, drew both arrows from `idle`. The state is now
+  followed through `if`, `guard`, `switch`, `do`/`catch`, loops and
+  `fallthrough`, so existing diagrams can lose a wrong arrow and gain the
+  right one.
 - **A state diagram's end state can have a transition to itself.** A `done`
   or `error` state that a function also assigned while already in it, as
   `case .running, .done: phase = .done` does, lost its end marker.
