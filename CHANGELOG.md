@@ -134,6 +134,9 @@ do not.
 
 ### Fixed — Bridge
 
+- **State diagrams no longer take the start of a longer value for the state
+  assigned.** `phase = .done == last ? .idle : .running` was drawn as a
+  transition to `done`.
 - **State diagrams read a case written with its enum's name** (#318).
   `phase = Phase.running` was no transition, and `case Phase.idle:` lost
   the state it starts from. `Job.Phase.running` is read too.

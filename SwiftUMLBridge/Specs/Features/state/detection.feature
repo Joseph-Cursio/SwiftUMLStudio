@@ -1042,7 +1042,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | both, with the type around it | Self.Phase.idle | Job.Phase.running |
 
     # The value may be any case, and Swift reads a static property only when the code runs.
-    Scenario Outline: <value> isn't a case, so assigning it is no transition
+    Scenario Outline: <value> isn't a written case, so assigning it is no transition
       Given the Swift source:
         """swift
         enum Phase {
@@ -1065,10 +1065,12 @@ Feature: A state machine is an enum property and the code that assigns it
         | running | idle | copy    |
 
       Examples:
-        | value            |
-        | other.phase      |
-        | Defaults.running |
-        | Phase.start      |
+        | value                                  |
+        | other.phase                            |
+        | Defaults.running                       |
+        | Phase.start                            |
+        | .running == last ? .idle : next()      |
+        | Phase.running == last ? .idle : next() |
 
   Rule: The first case is the initial state, and a case named as an end can be a final one
 

@@ -74,7 +74,9 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             let rhs = elements[index + 1]
             guard let propertyName = lhs.assignedPropertyName else { continue }
             let sources = states.sources(of: propertyName)
-            let rhsCase = enumCase(from: rhs, for: propertyName)
+            // In `phase = .done == last ? .idle : .running`, the case is only part of the value.
+            let isWholeValue = index + 2 == elements.count
+            let rhsCase = isWholeValue ? enumCase(from: rhs, for: propertyName) : nil
             if let rhsCase {
                 observedTransitions.append(ObservedTransition(
                     typeName: typeName,
