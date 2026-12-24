@@ -870,6 +870,29 @@ Feature: A state machine is an enum property and the code that assigns it
         | done   |         |       |
         | error  |         |       |
 
+    Scenario: A transition from a final state to itself doesn't leave it
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, error }
+        final class Job {
+            var phase: Phase = .idle
+            func fail() {
+                switch phase {
+                case .idle, .error: phase = .error
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state | initial | final |
+        | idle  | yes     |       |
+        | error |         | yes   |
+      And its transitions are:
+        | from  | to    | trigger |
+        | idle  | error | fail    |
+        | error | error | fail    |
+
     # The diagram's start arrow points at idle, though every Job starts running.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/319
     @undecided

@@ -134,6 +134,9 @@ do not.
 
 ### Fixed — Bridge
 
+- **A state diagram's end state can have a transition to itself.** A `done`
+  or `error` state that a function also assigned while already in it, as
+  `case .running, .done: phase = .done` does, lost its end marker.
 - **State diagrams draw a transition from every case a switch case lists**
   (#317). `case .idle, .paused: phase = .running` was drawn from `idle`
   only, with high confidence and nothing said. It is now a transition from

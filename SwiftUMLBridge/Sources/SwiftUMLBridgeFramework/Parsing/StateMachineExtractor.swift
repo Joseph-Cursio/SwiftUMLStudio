@@ -330,8 +330,10 @@ final class StateMachineExtractor: TypeStackVisitor {
     ]
 
     private func buildStates(cases: [String], transitions: [StateTransition]) -> [StateMachineState] {
-        let destinations = Set(transitions.map(\.toState))
-        let sources = Set(transitions.map(\.from))
+        // A transition from a state to itself neither reaches it nor leaves it.
+        let moves = transitions.filter { $0.from != $0.toState }
+        let destinations = Set(moves.map(\.toState))
+        let sources = Set(moves.map(\.from))
         return cases.enumerated().map { index, caseName in
             let isFinal = Self.finalStateNames.contains(caseName.lowercased())
                 && !sources.contains(caseName)
