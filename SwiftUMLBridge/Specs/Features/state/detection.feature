@@ -232,10 +232,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | Phase? |
         | Phase! |
 
-    # Types are matched by their own names, and here one is written with the type around it.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
-    @undecided
-    Scenario Outline: <what> written with the type around it doesn't make a candidate
+    Scenario Outline: <what> can be written with the type around it
       Given the Swift source:
         """swift
         enum Flow {
@@ -244,16 +241,20 @@ Feature: A state machine is an enum property and the code that assigns it
                 var phase: <type> = .idle
             }
         }
-        extension <host> {
-            func start() { phase = .running }
+        extension Flow.Job {
+            func start() { phase = <value> }
         }
         """
-      Then there are no candidates
+      Then the candidate Job.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | *    | running | start   |
 
       Examples:
-        | what              | type       | host     |
-        | A property's enum | Flow.Phase | Job      |
-        | An extended type  | Phase      | Flow.Job |
+        | what              | type       | value              |
+        | An extended type  | Phase      | .running           |
+        | A property's enum | Flow.Phase | .running           |
+        | An assigned case  | Phase      | Flow.Phase.running |
 
     Scenario: A local variable with the property's name doesn't make a candidate
       Given the Swift source:
@@ -316,9 +317,6 @@ Feature: A state machine is an enum property and the code that assigns it
         | from | to      | trigger |
         | idle | running | start   |
 
-    # Today both are matched by the enum's own name, State, so Upload gets Player's states.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
-    @wip
     Scenario: Each type uses the enum declared in it
       Given the Swift source:
         """swift
@@ -344,9 +342,6 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | yes     |       |
         | sending |         |       |
 
-    # Today Upload.State is a candidate too, with Player's states.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
-    @wip
     Scenario: An enum that is ruled out isn't replaced by another with the same name
       Given the Swift source:
         """swift
@@ -365,8 +360,32 @@ Feature: A state machine is an enum property and the code that assigns it
         | candidate    | confidence |
         | Player.State | low        |
 
-    # The two machines are drawn as one. The order of its transitions and whether done is final differ from run to run,
-    # so this doesn't list them.
+    Scenario Outline: A property's enum can be <what>
+      Given the Swift source:
+        """swift
+        enum State { case idle, running }
+        class Player {
+            enum State { case stopped, playing }
+        }
+        final class Radio<inherits> {
+            <declares>
+            var state: State = .stopped
+            func play() { state = .playing }
+        }
+        """
+      Then the candidate Radio.State has low confidence
+      And its states are:
+        | state   | initial | final |
+        | stopped | yes     |       |
+        | playing |         |       |
+
+      Examples:
+        | what                        | inherits | declares                       |
+        | one that a superclass has   | : Player |                                |
+        | one that a typealias is for |          | typealias State = Player.State |
+
+    # The two machines are drawn as one, with the states of the first: done isn't final here, but it is if fetch() is
+    # written before send().
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/313
     @undecided
     Scenario: Two properties of the same enum on one type are one candidate
@@ -390,9 +409,11 @@ Feature: A state machine is an enum property and the code that assigns it
             }
         }
         """
-      Then the candidates are:
-        | candidate | confidence |
-        | Job.Phase | high       |
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | send    |
+        | running | done    | fetch   |
 
   Rule: Confidence is high when a switch over the property gives transitions their source, and the type is written
 
@@ -1358,10 +1379,7 @@ Feature: A state machine is an enum property and the code that assigns it
         """
       Then there are no candidates
 
-    # Only the last of two enums with the same name counts.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
-    @undecided
-    Scenario: An enum declared in each clause is the one in the last
+    Scenario: An associated value in one of the enums that the clauses declare rules it out
       Given the Swift source:
         """swift
         #if DEBUG
@@ -1374,7 +1392,7 @@ Feature: A state machine is an enum property and the code that assigns it
             func start() { phase = .running }
         }
         """
-      Then the candidate Job.Phase has low confidence
+      Then there are no candidates
 
   Rule: Each file is read on its own
 

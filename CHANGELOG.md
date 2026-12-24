@@ -134,6 +134,17 @@ do not.
 
 ### Fixed — Bridge
 
+- **State diagrams use the enum that a property's type means** (#312). Enums
+  were matched by their own name, and the last in a file won, so with an
+  `enum State` in both `Upload` and `Player`, `Upload.State` was drawn with
+  `Player`'s states. A name is now looked up as in Swift: in the types around
+  it, their superclasses and typealiases. `var phase: Flow.Phase` and
+  `extension Flow.Job` are read too, and an enum with associated values no
+  longer comes back as another with its name. Where the file doesn't say for
+  certain what the name means, as for a generic parameter or a type in a
+  single clause of an `#if`, the enum is still matched by its own name. An
+  enum declared once in each clause of an `#if` has the cases of all, and an
+  associated value in any of them rules it out.
 - **State diagrams leave out a local variable that only has the property's
   name** (#311). `var phase = Phase.idle; phase = .running; print(phase)`
   was drawn as a transition of the property `phase`, and could make a type

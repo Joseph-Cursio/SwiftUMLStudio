@@ -14,7 +14,7 @@ import SwiftSyntax
 ///
 /// A closure or local function is walked with the states of the place it is written, and leaves them
 /// as they were: when it runs isn't known. A `defer` is walked in the same way.
-class PropertyStatesVisitor: TypeStackVisitor {
+class PropertyStatesVisitor: SyntaxVisitor {
     private var body = PropertyPaths()
     private var outerBodies: [PropertyPaths] = []
     /// Whether a loop's body is being walked again. One inside it is then walked once, or the walk
