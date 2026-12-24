@@ -234,7 +234,7 @@ struct BridgeStepsTests {
         #expect(result.mistake?.text == mistake)
     }
 
-    private static func run(_ steps: String) async throws -> ScenarioResult {
+    static func run(_ steps: String) async throws -> ScenarioResult {
         let source = "Feature: F\nScenario: S\n" + steps
         let pickle = try #require(PickleCompiler.compile(GherkinParser.parse(source, uri: "glue.feature")).first)
         return await ScenarioRunner(registry: try BridgeSteps.registry()) { BridgeWorld() }.run(pickle)

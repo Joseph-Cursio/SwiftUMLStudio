@@ -93,6 +93,12 @@ do not.
   framework and the CLI don't. The user guide now says what medium and low
   confidence mean, and the troubleshooting page no longer says medium means
   there is no `switch`.
+- **Class diagram relationships are specified the same way** (#321).
+  `SwiftUMLBridge/Specs/Features/class/relationships.feature` says which
+  inheritance, conformance, extension and nesting arrows a class diagram
+  draws, as PlantUML and Mermaid text, and what the extension settings,
+  excludes, labels and styles change. One scenario is `@wip`: a typealias
+  of a composition isn't followed to its parts (#327).
 - **Wall-clock time limits are checked only off CI** (#237). Eight limits
   in `SupertypeEdgeKindCertaintyTests`, `AliasSpelledExtensionScopeTests`
   and `NestedSquareBracketTests` read the wall clock, which counts time

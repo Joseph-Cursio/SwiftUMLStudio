@@ -1007,7 +1007,8 @@ Arrows between elements represent Swift relationships. The same arrow notation i
 |---|---|---|
 | `<\|--` (solid) | Inheritance | `class Dog: Animal` |
 | `<\|..` (dashed) | Protocol conformance | `protocol Pet {}` and `struct Dog: Pet` |
-| `<..` (dotted) | Extension dependency | `extension String: ...` |
+| `<..` (dotted) | Extension of a type the sources declare | `struct Cat {}` and `extension Cat { ... }` |
+| `--` (solid, no head) | An enum's raw type, or a supertype of an enum or actor that the sources do not declare | `enum Suit: String` |
 | `+--` (composition) | Nested type **(PlantUML only)** | `struct Outer { struct Inner {} }` |
 
 A conformance to a protocol the sources do not declare, such as `Codable`, is labelled and styled as inheritance: `struct User: Codable` gives `Codable <|-- User : inherits`. A protocol the sources declare is a conformance whether the diagram draws it or hides it. The [reference](reference.md#relationship-arrows) lists the names the diagram cannot follow, such as one other modules declare as different kinds, which are labelled as inheritance.
