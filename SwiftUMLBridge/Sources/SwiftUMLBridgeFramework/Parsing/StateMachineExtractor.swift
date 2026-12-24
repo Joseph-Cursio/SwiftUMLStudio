@@ -37,6 +37,9 @@ final class StateMachineExtractor: PropertyStatesVisitor {
 
     private var funcStack: [String] = []
 
+    /// The local variables of each member that assigns to a bare name.
+    private var localVariables: [SyntaxIdentifier: LocalVariables] = [:]
+
     init(declarations: StateMachineDeclarations) {
         self.declarations = declarations
         super.init(viewMode: .sourceAccurate)
@@ -44,6 +47,18 @@ final class StateMachineExtractor: PropertyStatesVisitor {
 
     override func enumCase(from expr: ExprSyntax, for property: String) -> String? {
         declarations.enumCase(from: expr, for: property, of: typeStack.last)
+    }
+
+    /// Whether `target` is a local variable that has nothing to do with the property `name`.
+    private func isUnrelatedLocal(_ target: ExprSyntax, named name: String, in type: String) -> Bool {
+        guard let reference = target.as(DeclReferenceExprSyntax.self),
+              declarations.typeProperties[type]?[name].map({ declarations.simpleEnums[$0.typeName] != nil }) == true,
+              let member = sequence(first: Syntax(reference), next: \.parent)
+                  .first(where: { $0.is(MemberBlockItemSyntax.self) }) else { return false }
+        let locals = localVariables[member.id]
+            ?? LocalVariables(in: member, redeclaredPrints: declarations.redeclaredPrints)
+        localVariables[member.id] = locals
+        return locals.isUnrelated(reference)
     }
 
     // MARK: - Function declarations
@@ -72,7 +87,9 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             guard elements[index].is(AssignmentExprSyntax.self) else { continue }
             let lhs = elements[index - 1]
             let rhs = elements[index + 1]
-            guard let propertyName = lhs.assignedPropertyName else { continue }
+            let target = lhs.assignmentTarget
+            guard let propertyName = target.ownPropertyName,
+                  !isUnrelatedLocal(target, named: propertyName, in: typeName) else { continue }
             let sources = states.sources(of: propertyName)
             // In `phase = .done == last ? .idle : .running`, the case is only part of the value.
             let isWholeValue = index + 2 == elements.count

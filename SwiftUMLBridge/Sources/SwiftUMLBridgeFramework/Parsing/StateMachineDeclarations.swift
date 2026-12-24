@@ -19,6 +19,10 @@ final class StateMachineDeclarations: TypeStackVisitor {
     /// Per host type: property name → (declared type, whether type was inferred).
     private(set) var typeProperties: [String: [String: StateMachinePropertyInfo]] = [:]
 
+    /// The names of Swift's own functions for printing that the file gives to something else, such as a
+    /// function, a parameter or a closure.
+    private(set) var redeclaredPrints: Set<String> = []
+
     private var functionDepth = 0
 
     // MARK: - Enum declarations (collect simple enums, then maintain the type stack)
@@ -54,7 +58,7 @@ final class StateMachineDeclarations: TypeStackVisitor {
 
     override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
         guard let typeName = typeStack.last else { return .visitChildren }
-        // Only top-level properties inside a type body (not locals within function bodies)
+        // Only consider properties declared at type-member scope, not locals inside functions.
         guard functionDepth == 0 else { return .visitChildren }
 
         for binding in node.bindings {
@@ -96,6 +100,14 @@ final class StateMachineDeclarations: TypeStackVisitor {
         return .visitChildren
     }
     override func visitPost(_: FunctionDeclSyntax) { functionDepth -= 1 }
+
+    override func visit(_ token: TokenSyntax) -> SyntaxVisitorContinueKind {
+        if let name = token.identifier?.name, LocalVariables.prints.contains(name),
+           token.parent?.is(DeclReferenceExprSyntax.self) != true {
+            redeclaredPrints.insert(name)
+        }
+        return .visitChildren
+    }
 
     // MARK: - Lookup
 

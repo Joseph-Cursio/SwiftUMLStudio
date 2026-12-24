@@ -255,9 +255,6 @@ Feature: A state machine is an enum property and the code that assigns it
         | A property's enum | Flow.Phase | Job      |
         | An extended type  | Phase      | Flow.Job |
 
-    # Today it is found, with the transition * to running.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/311
-    @wip
     Scenario: A local variable with the property's name doesn't make a candidate
       Given the Swift source:
         """swift
@@ -272,6 +269,52 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then there are no candidates
+
+    Scenario Outline: A state worked out in a local variable with the property's name counts, as <what>
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                var phase = Phase.idle
+                if isReady { phase = .running }
+                <after>
+            }
+        }
+        """
+      Then the candidate Job.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | *    | running | start   |
+
+      Examples:
+        | what                           | after                               |
+        | it is assigned to the property | self.phase = phase                  |
+        | it goes there through another  | let next = phase; self.phase = next |
+        | it is returned                 | return phase                        |
+        | a function is given it         | self.finish(with: phase)            |
+
+    Scenario: A copy that is changed and assigned back is the property
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                var phase = self.phase
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+                self.phase = phase
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | start   |
 
     # Today both are matched by the enum's own name, State, so Upload gets Player's states.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312

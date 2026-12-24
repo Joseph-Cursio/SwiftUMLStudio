@@ -65,7 +65,7 @@ struct PropertyStates: Hashable {
 }
 
 extension ExprSyntax {
-    /// The name of the property that `self.prop` or `prop` reads.
+    /// The name in `self.prop` or `prop`. A bare one may be a local variable's: see `LocalVariables`.
     var ownPropertyName: String? {
         // Told from the token, so `` `self` `` is `self` as well, though `canonicalName` keeps its
         // backticks.
@@ -76,11 +76,12 @@ extension ExprSyntax {
         return self.as(DeclReferenceExprSyntax.self)?.baseName.canonicalName
     }
 
-    /// The name of the property on the left of an assignment, which may be written `try prop = …`.
-    var assignedPropertyName: String? {
-        if let tryExpr = self.as(TryExprSyntax.self) { return tryExpr.expression.assignedPropertyName }
-        if let awaitExpr = self.as(AwaitExprSyntax.self) { return awaitExpr.expression.assignedPropertyName }
-        return ownPropertyName
+    /// What is assigned to, if this is on the left of an assignment, which may be written
+    /// `try prop = …`.
+    var assignmentTarget: ExprSyntax {
+        if let tryExpr = self.as(TryExprSyntax.self) { return tryExpr.expression.assignmentTarget }
+        if let awaitExpr = self.as(AwaitExprSyntax.self) { return awaitExpr.expression.assignmentTarget }
+        return self
     }
 }
 

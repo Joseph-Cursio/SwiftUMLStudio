@@ -31,6 +31,7 @@ let package = Package(
             dependencies: [
                 .product(name: "SourceKittenFramework", package: "SourceKitten"),
                 .product(name: "Yams", package: "Yams"),
+                .product(name: "SwiftLexicalLookup", package: "swift-syntax"),
                 .product(name: "SwiftSyntax", package: "swift-syntax"),
                 .product(name: "SwiftParser", package: "swift-syntax")
             ],

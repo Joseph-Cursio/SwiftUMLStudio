@@ -134,6 +134,12 @@ do not.
 
 ### Fixed — Bridge
 
+- **State diagrams leave out a local variable that only has the property's
+  name** (#311). `var phase = Phase.idle; phase = .running; print(phase)`
+  was drawn as a transition of the property `phase`, and could make a type
+  that never changes it a candidate. It is left out when its value is only
+  printed or put in a text. With any other use it still counts, as a state is
+  often worked out in a local variable and handed on.
 - **State diagrams no longer take the start of a longer value for the state
   assigned.** `phase = .done == last ? .idle : .running` was drawn as a
   transition to `done`.
