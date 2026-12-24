@@ -9,6 +9,7 @@ enum BridgeSteps {
         try defineSourceSteps(in: &registry)
         try defineCandidateSteps(in: &registry)
         try defineStateAndTransitionSteps(in: &registry)
+        try defineClassDiagramSteps(in: &registry)
         return registry
     }
 
@@ -20,6 +21,9 @@ enum BridgeSteps {
         }
         try registry.define("the Swift file {string}:") { world, context in
             try world.write(context.docString().content, to: context.text(at: 0))
+        }
+        try registry.define("the configuration:") { world, context in
+            try world.configure(context.docString().content)
         }
     }
 
@@ -38,11 +42,13 @@ enum BridgeSteps {
                 what: "The candidates"
             )
         }
-        try registry.define("there are no candidates") { world, _ in
+        try registry.define("there are no candidates") { world, context in
+            try context.expectNothingBelow()
             let found = try world.candidates().map(\.identifier)
             try expect(found.isEmpty, "The candidates are: \(found.joined(separator: ", ")).")
         }
         try registry.define("the candidate {word} has {word} confidence") { world, context in
+            try context.expectNothingBelow()
             let candidate = try world.nameCandidate(context.text(at: 0))
             try expectEqual(
                 candidate.confidence.rawValue,
@@ -85,6 +91,45 @@ enum BridgeSteps {
         }
     }
 
+    // MARK: - Class diagrams
+
+    /// The formats a scenario can name, as it names them.
+    private static let classDiagramFormats: [(name: String, format: DiagramFormat)] = [
+        ("PlantUML", .plantuml),
+        ("Mermaid", .mermaid),
+    ]
+
+    private static func defineClassDiagramSteps(in registry: inout StepRegistry<BridgeWorld>) throws {
+        try registry.define("the class diagram's relationships are:") { world, context in
+            let expected = try context.docString().content
+            for (name, format) in classDiagramFormats {
+                try check(world.classDiagram(in: format), named: name, has: expected)
+            }
+        }
+        // A phrase for each, not a {word}: a misspelled format is then a step no definition matches,
+        // which fails a @wip scenario as well.
+        for (name, format) in classDiagramFormats {
+            try registry.define("the \(name) class diagram's relationships are:") { world, context in
+                try check(world.classDiagram(in: format), named: name, has: context.docString().content)
+            }
+        }
+        try registry.define("the class diagram has no relationships") { world, context in
+            try context.expectNothingBelow()
+            for (name, format) in classDiagramFormats {
+                try check(world.classDiagram(in: format), named: name, has: "")
+            }
+        }
+    }
+
+    /// Checks that `diagram` writes exactly the relationships `expected` lists, a line each, in order.
+    private static func check(_ diagram: ClassDiagramText, named format: String, has expected: String) throws {
+        try expectEqual(
+            rows: diagram.relationships.map { [$0] },
+            expected.split(whereSeparator: \.isNewline).map { [String($0)] },
+            what: "The relationships in \(format)"
+        )
+    }
+
     // MARK: - Tables
 
     /// A column a table can have, and what goes in it for each row.
@@ -117,6 +162,14 @@ enum BridgeSteps {
 }
 
 private extension StepContext {
+    /// Fails a step with a table or doc string that it wouldn't read, and so wouldn't check.
+    func expectNothingBelow() throws {
+        try expect(
+            step.docString == nil && step.dataTable == nil,
+            "\"\(step.text)\" doesn't read the table or text under it."
+        )
+    }
+
     /// The value of the `{string}` or `{word}` parameter at `index`.
     func text(at index: Int) throws -> String {
         switch arguments[index] {

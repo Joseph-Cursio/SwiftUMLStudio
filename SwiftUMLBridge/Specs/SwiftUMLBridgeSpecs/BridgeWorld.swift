@@ -17,6 +17,10 @@ final class BridgeWorld {
 
     /// The files the `Given` steps wrote, in the order of the scenario.
     private var files: [SourceFile] = []
+    /// The settings `Given the configuration:` gave, or `nil` for the defaults.
+    private var configuration: Configuration?
+    /// Whether a step has read `files`, after which nothing can be added to what was read.
+    private var wereFilesRead = false
     /// What the generator found in `files`, once a step has asked.
     private var foundCandidates: [StateMachineModel]?
     /// The identifier of the candidate `its` means: the one a step named last.
@@ -35,7 +39,7 @@ final class BridgeWorld {
             "\"\(name)\" isn't the name of a Swift file, such as \"Job.swift\"."
         )
         try expect(!files.contains { $0.name == name }, "The scenario writes \(name) twice.")
-        try expect(foundCandidates == nil, "The files were read already: every Given comes before the first Then.")
+        try expectNotRead()
         try expect(
             !Parser.parse(source: text).hasError,
             "The Swift code doesn't parse, so the scenario would be about a repaired version of it."
@@ -43,25 +47,37 @@ final class BridgeWorld {
         files.append(SourceFile(name: name, text: text))
     }
 
+    /// `Given the configuration:`. It is read as `--config` reads a file, so YAML the CLI would
+    /// refuse fails the step.
+    func configure(_ yaml: String) throws {
+        try expect(configuration == nil, "The scenario gives the configuration twice.")
+        try expectNotRead()
+        configuration = try withTemporaryFolder { folder in
+            let url = folder.appendingPathComponent("configuration.yml")
+            try yaml.write(to: url, atomically: true, encoding: .utf8)
+            return try ConfigurationProvider().loadConfiguration(at: url)
+        }
+    }
+
+    /// The class diagram of the scenario's files that `swiftumlbridge classdiagram` writes in
+    /// `format`, under the scenario's configuration, which also chooses among the files as there.
+    func classDiagram(in format: DiagramFormat) throws -> ClassDiagramText {
+        var settings = configuration ?? .default
+        settings.format = format
+        let text = try readFiles { paths, folder in
+            let chosen = FileCollector().getFiles(for: paths, in: folder.path, honoring: settings.files)
+            // The generator would read the current directory instead.
+            try expect(!chosen.isEmpty, "The configuration leaves out every file.")
+            return ClassDiagramGenerator().generateScript(for: chosen.map(\.path), with: settings).text
+        }
+        return ClassDiagramText(text: text)
+    }
+
     /// Every candidate `StateMachineGenerator` finds in the scenario's files, sorted by identifier
-    /// as `swiftumlbridge state --list` prints them. The files are read once, from a temporary
-    /// folder, in the order of the scenario.
+    /// as `swiftumlbridge state --list` prints them. The files are read once.
     func candidates() throws -> [StateMachineModel] {
         if let foundCandidates { return foundCandidates }
-        try expect(!files.isEmpty, "No Swift code yet: a scenario starts with \"Given the Swift source:\".")
-
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiftUMLBridgeSpecs-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-
-        var paths: [String] = []
-        for file in files {
-            let url = folder.appendingPathComponent(file.name)
-            try file.text.write(to: url, atomically: true, encoding: .utf8)
-            paths.append(url.path)
-        }
-        let found = StateMachineGenerator().findCandidates(for: paths)
+        let found = try readFiles { paths, _ in StateMachineGenerator().findCandidates(for: paths) }
         foundCandidates = found
         return found
     }
@@ -89,5 +105,33 @@ final class BridgeWorld {
             )
         }
         return try nameCandidate(namedCandidate)
+    }
+
+    private func expectNotRead() throws {
+        try expect(!wereFilesRead, "The files were read already: every Given comes before the first Then.")
+    }
+
+    /// What `read` makes of the scenario's files, given their paths, in the order of the scenario,
+    /// and the temporary folder they are in.
+    private func readFiles<Result>(_ read: ([String], URL) throws -> Result) throws -> Result {
+        try expect(!files.isEmpty, "No Swift code yet: a scenario starts with \"Given the Swift source:\".")
+        wereFilesRead = true
+        return try withTemporaryFolder { folder in
+            let paths = try files.map { file in
+                let url = folder.appendingPathComponent(file.name)
+                try file.text.write(to: url, atomically: true, encoding: .utf8)
+                return url.path
+            }
+            return try read(paths, folder)
+        }
+    }
+
+    /// What `use` makes of a folder of its own, which is gone afterwards.
+    private func withTemporaryFolder<Result>(_ use: (URL) throws -> Result) throws -> Result {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftUMLBridgeSpecs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        return try use(folder)
     }
 }
