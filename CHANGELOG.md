@@ -81,6 +81,18 @@ do not.
 
 ### Changed — Bridge (test infrastructure)
 
+- **State-machine detection is specified by scenarios that run as tests**
+  (#301). `SwiftUMLBridge/Specs/Features/state/detection.feature` says in
+  Gherkin which enum-and-property pairs are candidates, at what confidence,
+  and with which states, transitions, triggers and guards. The new
+  `SwiftUMLBridgeSpecs` target runs each scenario against
+  `StateMachineGenerator`, so `swift test` fails when one stops being true.
+  `@undecided` marks behaviour that may not be what should happen, and
+  `@wip` a known bug, each with its issue. The target uses
+  [SwiftGherkin](https://github.com/Joseph-Cursio/SwiftGherkin); the
+  framework and the CLI don't. The user guide now says what medium and low
+  confidence mean, and the troubleshooting page no longer says medium means
+  there is no `switch`.
 - **Wall-clock time limits are checked only off CI** (#237). Eight limits
   in `SupertypeEdgeKindCertaintyTests`, `AliasSpelledExtensionScopeTests`
   and `NestedSquareBracketTests` read the wall clock, which counts time

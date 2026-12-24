@@ -63,6 +63,7 @@ with `subgraph` clusters.
 SwiftUMLStudio/
 ├── SwiftUMLBridge/                       # Swift Package (CLI + framework)
 │   ├── Package.swift
+│   ├── Specs/                            # What it detects, as scenarios that run as tests
 │   └── Sources/
 │       ├── SwiftUMLBridgeFramework/      # Three-layer engine
 │       │   ├── Parsing/                  # SourceKitten + SwiftSyntax AST
@@ -261,6 +262,7 @@ xcodebuild test -scheme SwiftUMLStudio -destination 'platform=macOS,arch=arm64'
 - **Tutorial** — [`docs/user/tutorial.md`](docs/user/tutorial.md)
 - **Reference** — [`docs/user/reference.md`](docs/user/reference.md)
 - **Troubleshooting** — [`docs/user/troubleshooting.md`](docs/user/troubleshooting.md)
+- **Specs** — [`SwiftUMLBridge/Specs/`](SwiftUMLBridge/Specs/README.md) (what the Bridge detects, as Gherkin scenarios that run as tests; so far, state machines)
 - **Samples** — [`docs/samples/`](docs/samples/) (one runnable mini-project per diagram type)
 - **Studio user guide** — [`docs/user/studio-user-guide.md`](docs/user/studio-user-guide.md)
 - **Migration from SwiftPlantUML** — [`docs/user/migration-from-SwiftPlantUML.md`](docs/user/migration-from-SwiftPlantUML.md)

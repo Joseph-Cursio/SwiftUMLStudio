@@ -1,0 +1,1026 @@
+# Living documentation of what `swiftumlbridge state` detects, run as tests by SwiftUMLBridgeSpecs: see Specs/README.md.
+
+Feature: A state machine is an enum property and the code that assigns it
+  swiftumlbridge state looks for an enum, a type with a property of that enum, and functions of that type that assign
+  the property one of the enum's cases. Each such pair is a candidate, called HostType.EnumType. The enum's cases are
+  its states, and the assignments are its transitions. HostType is the type's own name, without any type around it.
+
+  It reads the source without compiling it, so it goes by how the code is written. A candidate's confidence says how
+  much of the machine the code spells out.
+
+  Rule: A candidate is an enum, a property of that type, and a function that assigns the property
+
+    # The sample in docs/samples/state-machine.
+    Scenario: A traffic light
+      Given the Swift source:
+        """swift
+        enum TrafficLightColor {
+            case red
+            case yellow
+            case green
+        }
+
+        final class TrafficLight {
+            var color: TrafficLightColor = .red
+
+            func advance() {
+                switch self.color {
+                case .red:
+                    self.color = .green
+                case .green:
+                    self.color = .yellow
+                case .yellow:
+                    self.color = .red
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate                      | confidence | note |
+        | TrafficLight.TrafficLightColor | high       |      |
+      And the candidate TrafficLight.TrafficLightColor has high confidence
+      And its states are:
+        | state  | initial | final |
+        | red    | yes     |       |
+        | yellow |         |       |
+        | green  |         |       |
+      And its transitions are:
+        | from   | to     | trigger |
+        | red    | green  | advance |
+        | green  | yellow | advance |
+        | yellow | red    | advance |
+
+    Scenario Outline: The property can be in a <kind>
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        <kind> Job {
+            <property>
+            <function> {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | start   |
+
+      Examples:
+        | kind   | property                            | function              |
+        | class  | var phase: Phase = .idle            | func start()          |
+        | class  | @Published var phase: Phase = .idle | func start()          |
+        | struct | var phase: Phase = .idle            | mutating func start() |
+        | actor  | var phase: Phase = .idle            | func start()          |
+
+    Scenario: The function can be in an extension of the type
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+        }
+        extension Job {
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | start   |
+
+    Scenario: Properties of two enums on one type are two candidates
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        enum Link { case offline, online }
+        final class Job {
+            var phase: Phase = .idle
+            var link: Link = .offline
+            func start() { phase = .running }
+            func connect() { link = .online }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence |
+        | Job.Link  | low        |
+        | Job.Phase | low        |
+
+    Scenario: Two types with a property of the same enum are two candidates
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Upload {
+            var phase: Phase = .idle
+            func start() { phase = .running }
+        }
+        final class Download {
+            var phase: Phase = .idle
+            func start() { phase = .running }
+        }
+        """
+      Then the candidates are:
+        | candidate      | confidence |
+        | Download.Phase | low        |
+        | Upload.Phase   | low        |
+
+    Scenario Outline: An enum <with> <is>
+      Given the Swift source:
+        """swift
+        enum <declaration>
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                default: break
+                }
+            }
+        }
+        """
+      Then <outcome>
+
+      Examples:
+        | with                                 | is             | declaration                                   | outcome                                     |
+        | with raw values                      | is a candidate | Phase: String { case idle = "Idle", running } | the candidate Job.Phase has high confidence |
+        | with an associated value on any case | is ruled out   | Phase { case idle, running, failed(String) }  | there are no candidates                     |
+
+    Scenario Outline: <what> doesn't make a candidate
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            <code>
+        }
+        """
+      Then there are no candidates
+
+      Examples:
+        | what                           | code                                                                     |
+        | Only reading the property      | func isIdle() -> Bool { phase == .idle }                                 |
+        | Assigning another object's     | func restart(_ other: Job) { other.phase = .running }                    |
+        | Assigning a value, not a case  | func move(to next: Phase) { phase = next }                               |
+        | Assigning it in an initializer | init() { phase = .running }                                              |
+        | Assigning a local variable     | func preview() { var next: Phase = .idle; next = .running; print(next) } |
+
+    # Only assignments inside a func are read, though SwiftUI often assigns a @State property in a closure in body. A
+    # type that also assigns the property in a func is a candidate, but without these transitions.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/308
+    @undecided
+    Scenario Outline: Assigning the property in <place> doesn't make a candidate
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        struct JobView: View {
+            @State private var phase: Phase = .idle
+            <code>
+        }
+        """
+      Then there are no candidates
+
+      Examples:
+        | place                            | code                                                            |
+        | a closure in a computed property | var body: some View { Button("Start") { phase = .running } }    |
+        | a property observer              | @State private var isOn = false { didSet { phase = .running } } |
+
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/309
+    @undecided
+    Scenario Outline: Assigning a case through <what> doesn't make a candidate
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var isReady = true
+            var phase: Phase = .idle
+            func start() {
+                <code>
+            }
+        }
+        """
+      Then there are no candidates
+
+      Examples:
+        | what             | code                                           |
+        | a weak self      | Task { [weak self] in self?.phase = .running } |
+        | a conditional    | phase = isReady ? .running : .idle             |
+        | an if expression | phase = if isReady { .running } else { .idle } |
+
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/310
+    @undecided
+    Scenario Outline: A property whose type is written <type> doesn't make a candidate
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: <type>
+            func start() { phase = .running }
+        }
+        """
+      Then there are no candidates
+
+      Examples:
+        | type   |
+        | Phase? |
+        | Phase! |
+
+    # Types are matched by their own names, and here one is written with the type around it.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
+    @undecided
+    Scenario Outline: <what> written with the type around it doesn't make a candidate
+      Given the Swift source:
+        """swift
+        enum Flow {
+            enum Phase { case idle, running }
+            final class Job {
+                var phase: <type> = .idle
+            }
+        }
+        extension <host> {
+            func start() { phase = .running }
+        }
+        """
+      Then there are no candidates
+
+      Examples:
+        | what              | type       | host     |
+        | A property's enum | Flow.Phase | Job      |
+        | An extended type  | Phase      | Flow.Job |
+
+    # Today it is found, with the transition * to running.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/311
+    @wip
+    Scenario: A local variable with the property's name doesn't make a candidate
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func preview() {
+                var phase: Phase
+                phase = .running
+                print(phase)
+            }
+        }
+        """
+      Then there are no candidates
+
+    # Today both are matched by the enum's own name, State, so Upload gets Player's states.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
+    @wip
+    Scenario: Each type uses the enum declared in it
+      Given the Swift source:
+        """swift
+        final class Upload {
+            enum State { case idle, sending }
+            var state: State = .idle
+            func start() { state = .sending }
+        }
+        final class Player {
+            enum State { case stopped, playing }
+            var state: State = .stopped
+            func play() { state = .playing }
+        }
+        """
+      Then the candidate Player.State has low confidence
+      And its states are:
+        | state   | initial | final |
+        | stopped | yes     |       |
+        | playing |         |       |
+      And the candidate Upload.State has low confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | sending |         |       |
+
+    # Today Upload.State is a candidate too, with Player's states.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
+    @wip
+    Scenario: An enum that is ruled out isn't replaced by another with the same name
+      Given the Swift source:
+        """swift
+        final class Upload {
+            enum State { case idle, sending, failed(String) }
+            var state: State = .idle
+            func start() { state = .sending }
+        }
+        final class Player {
+            enum State { case stopped, playing }
+            var state: State = .stopped
+            func play() { state = .playing }
+        }
+        """
+      Then the candidates are:
+        | candidate    | confidence |
+        | Player.State | low        |
+
+    # The two machines are drawn as one. The order of its transitions and whether done is final differ from run to run,
+    # so this doesn't list them.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/313
+    @undecided
+    Scenario: Two properties of the same enum on one type are one candidate
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, done }
+        final class Job {
+            var upload: Phase = .idle
+            var download: Phase = .idle
+            func send() {
+                switch upload {
+                case .idle: upload = .running
+                default: break
+                }
+            }
+            func fetch() {
+                switch download {
+                case .running: download = .done
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence |
+        | Job.Phase | high       |
+
+  Rule: Confidence is high when a switch over the property gives transitions their source, and the type is written
+
+    Scenario: A property with its type written, assigned in a switch over it, gives high confidence
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note |
+        | Job.Phase | high       |      |
+
+    Scenario: The same switch gives medium confidence when the type comes from the initial value
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase = Phase.idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note                                                         |
+        | Job.Phase | medium     | Enum type inferred from initializer; no explicit annotation. |
+      And the candidate Job.Phase has medium confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | start   |
+
+    Scenario: Assignments outside a switch over the property give low confidence
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() { phase = .running }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note                                                                  |
+        | Job.Phase | low        | No switch statement found over phase; transition sources are unknown. |
+      And the candidate Job.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | *    | running | start   |
+
+    Scenario Outline: <what> gives low confidence too
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var isReady = true
+            <property>
+            func start() {
+                <code>
+            }
+        }
+        """
+      Then the candidate Job.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | *    | running | start   |
+
+      Examples:
+        | what                           | property                                          | code                                                                       |
+        | A switch over something else   | var phase: Phase = .idle                          | switch isReady { case true: phase = .running; case false: break }          |
+        | An if that tests the property  | var phase: Phase = .idle                          | if phase == .idle { phase = .running }                                     |
+        | No switch and an inferred type | var phase = Phase.idle                            | phase = .running                                                           |
+        | A switch over another property | var phase: Phase = .idle; var last: Phase = .idle | switch last { case .idle: phase = .running; default: break }               |
+        | An assignment after the switch | var phase: Phase = .idle                          | switch phase { case .idle: break; case .running: break }; phase = .running |
+        | The same assignment twice      | var phase: Phase = .idle                          | if isReady { phase = .running } else { phase = .running }                  |
+
+    # There is a switch over the property, whatever the note says, but default doesn't say which cases it stands for.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/315
+    @undecided
+    Scenario: An assignment in the switch's default gives low confidence
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .running: break
+                default: phase = .running
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note                                                                  |
+        | Job.Phase | low        | No switch statement found over phase; transition sources are unknown. |
+      And the candidate Job.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | *    | running | start   |
+
+    # The sample's README says a case without a switch arm lowers the confidence, and DetectionConfidence.low's comment
+    # says so of a case in no transition. Neither does. The diagram leaves the case out.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/314
+    @undecided
+    Scenario: A case in no transition doesn't lower the confidence
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, paused }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | running |         |       |
+        | paused  |         |       |
+
+  Rule: A transition goes from the switch's case to the case assigned, and its trigger is the function
+
+    Scenario: A where clause is the transition's guard, on one line
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, retrying, running }
+        final class Job {
+            var phase: Phase = .idle
+            var retryCount = 0
+            func start() {
+                switch phase {
+                case .idle where retryCount > 0
+                    && retryCount < 5: phase = .retrying
+                case .idle: phase = .running
+                case .retrying where retryCount > 5: phase = .running
+                case .retrying: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from     | to       | trigger | guard                            |
+        | idle     | retrying | start   | retryCount > 0 && retryCount < 5 |
+        | idle     | running  | start   |                                  |
+        | retrying | running  | start   | retryCount > 5                   |
+        | retrying | running  | start   |                                  |
+
+    Scenario: The trigger is the innermost function
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                func run() { phase = .running }
+                run()
+            }
+        }
+        """
+      Then the candidate Job.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | *    | running | run     |
+
+    Scenario Outline: The source is known <where>
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            var last: Phase = .idle
+            var isReady = true
+            func start() {
+                switch <outer> {
+                case .idle:
+                    switch <inner> {
+                    case <label>: phase = .running
+                    default: break
+                    }
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | start   |
+
+      Examples:
+        | where                                        | outer | inner   | label |
+        | in a switch over the property inside another | last  | phase   | .idle |
+        | in a switch over a Bool inside a case        | phase | isReady | true  |
+
+    # Today the inner switch's case hides the outer one, so this has low confidence and the source *, and the note says
+    # there is no switch over phase.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/316
+    @wip
+    Scenario: The source is known in a switch over another enum inside a case
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        enum Event { case start, stop }
+        final class Job {
+            var phase: Phase = .idle
+            func handle(_ event: Event) {
+                switch phase {
+                case .idle:
+                    switch event {
+                    case .start: phase = .running
+                    case .stop: break
+                    }
+                case .running:
+                    break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | handle  |
+
+    Scenario: Each assignment in a case is a transition, and a repeated one is one transition
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, failed }
+        final class Job {
+            var phase: Phase = .idle
+            var isReady = true
+            func start() {
+                switch phase {
+                case .idle:
+                    if isReady {
+                        phase = .running
+                    } else {
+                        phase = .failed
+                    }
+                case .failed:
+                    if isReady {
+                        print("again")
+                        phase = .running
+                    } else {
+                        phase = .running
+                    }
+                case .running:
+                    break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from   | to      | trigger |
+        | idle   | running | start   |
+        | idle   | failed  | start   |
+        | failed | running | start   |
+
+    # Once one assignment has a source, those without one are left out: here two of the three. The confidence is still
+    # high, there is no note, and done is final though reset leaves it.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/315
+    @undecided
+    Scenario: Assignments with no known source are left out when another has one
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle: phase = .done
+                default: phase = .running
+                }
+            }
+            func reset() { phase = .idle }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note |
+        | Job.Phase | high       |      |
+      And the candidate Job.Phase has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | running |         |       |
+        | done    |         | yes   |
+      And its transitions are:
+        | from | to   | trigger |
+        | idle | done | step    |
+
+    # Today only the first case is a source, idle.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/317
+    @wip
+    Scenario: A switch case that lists several cases is a transition from each
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle, .paused: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from   | to      | trigger |
+        | idle   | running | start   |
+        | paused | running | start   |
+
+    # Today the first is no candidate, and the second has low confidence and the source *.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/318
+    @wip
+    Scenario Outline: A case can be written with its enum's name in <place>
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case <source>: phase = <destination>
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | start   |
+
+      Examples:
+        | place          | source     | destination   |
+        | the assignment | .idle      | Phase.running |
+        | the switch     | Phase.idle | .running      |
+
+  Rule: The first case is the initial state, and a case named as an end can be a final one
+
+    Scenario Outline: A case called <name> that a transition reaches and none leaves is final
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, <name> }
+        final class Job {
+            var phase: Phase = .idle
+            func finish() {
+                switch phase {
+                case .idle: phase = .<name>
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state  | initial | final |
+        | idle   | yes     |       |
+        | <name> |         | yes   |
+
+      Examples:
+        | name       |
+        | done       |
+        | finished   |
+        | completed  |
+        | terminated |
+        | error      |
+        | DONE       |
+
+    Scenario: A case with another name isn't final, nor is one that a transition leaves or none reaches
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, failed, done, error }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle: phase = .done
+                case .done: phase = .failed
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state  | initial | final |
+        | idle   | yes     |       |
+        | failed |         |       |
+        | done   |         |       |
+        | error  |         |       |
+
+    # The diagram's start arrow points at idle, though every Job starts running.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/319
+    @undecided
+    Scenario: The first case is initial even when the property starts as another
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .running
+            func stop() {
+                switch phase {
+                case .running: phase = .idle
+                case .idle: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | running |         |       |
+
+  Rule: Cases and assignments inside #if are read in every clause
+
+    Scenario: A case and an assignment in any clause count, and one in several clauses counts once
+      Given the Swift source:
+        """swift
+        enum Phase {
+            case idle, running
+            #if DEBUG
+            case paused
+            #else
+            case paused
+            #endif
+        }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle:
+                    #if DEBUG
+                    phase = .paused
+                    #else
+                    phase = .running
+                    #endif
+                case .running:
+                    #if DEBUG
+                    print("stopping")
+                    phase = .idle
+                    #else
+                    phase = .idle
+                    #endif
+                default:
+                    break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | running |         |       |
+        | paused  |         |       |
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | paused  | step    |
+        | idle    | running | step    |
+        | running | idle    | step    |
+
+    Scenario: An associated value in any clause rules the enum out
+      Given the Swift source:
+        """swift
+        enum Phase {
+            case idle, running
+            #if DEBUG
+            case failed(String)
+            #endif
+        }
+        final class Job {
+            var phase: Phase = .idle
+            func start() { phase = .running }
+        }
+        """
+      Then there are no candidates
+
+    # Only the last of two enums with the same name counts.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
+    @undecided
+    Scenario: An enum declared in each clause is the one in the last
+      Given the Swift source:
+        """swift
+        #if DEBUG
+        enum Phase { case idle, running, failed(String) }
+        #else
+        enum Phase { case idle, running }
+        #endif
+        final class Job {
+            var phase: Phase = .idle
+            func start() { phase = .running }
+        }
+        """
+      Then the candidate Job.Phase has low confidence
+
+  Rule: Each file is read on its own
+
+    Scenario: Candidates with the same name in two files are one, with the lower confidence
+      Given the Swift file "Mac.swift":
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      And the Swift file "Phone.swift":
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase = Phase.idle
+            func toggle() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: phase = .idle
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note                                                         |
+        | Job.Phase | medium     | Enum type inferred from initializer; no explicit annotation. |
+      And the candidate Job.Phase has medium confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | start   |
+        | idle    | running | toggle  |
+        | running | idle    | toggle  |
+
+    Scenario: What is the same in several files counts once
+      Given the Swift file "Mac.swift":
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase = Phase.idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      And the Swift file "Pad.swift":
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase = Phase.idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      And the Swift file "Phone.swift":
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func stop() {
+                switch phase {
+                case .idle: break
+                case .running: phase = .idle
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note                                                         |
+        | Job.Phase | medium     | Enum type inferred from initializer; no explicit annotation. |
+      And the candidate Job.Phase has medium confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | start   |
+        | running | idle    | stop    |
+
+    # The states are the first file's alone, so they depend on the order of the files.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/313
+    @undecided
+    Scenario: Unrelated types with the same names are one candidate too
+      Given the Swift file "Login.swift":
+        """swift
+        struct LoginView {
+            final class Model {
+                enum State { case idle, sending }
+                var state: State = .idle
+                func send() {
+                    switch state {
+                    case .idle: state = .sending
+                    case .sending: break
+                    }
+                }
+            }
+        }
+        """
+      And the Swift file "Player.swift":
+        """swift
+        struct PlayerView {
+            final class Model {
+                enum State { case stopped, playing }
+                var state: State = .stopped
+                func play() {
+                    switch state {
+                    case .stopped: state = .playing
+                    case .playing: break
+                    }
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate   | confidence | note |
+        | Model.State | high       |      |
+      And the candidate Model.State has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | sending |         |       |
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | sending | send    |
+        | stopped | playing | play    |
+
+    # The user guide asks for "a property on another type", and doesn't say it has to be in the enum's file. An
+    # extension in a file of its own isn't matched with its type's property either.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/320
+    @undecided
+    Scenario: An enum in another file than the property makes no candidate
+      Given the Swift file "Phase.swift":
+        """swift
+        enum Phase { case idle, running }
+        """
+      And the Swift file "Job.swift":
+        """swift
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      Then there are no candidates

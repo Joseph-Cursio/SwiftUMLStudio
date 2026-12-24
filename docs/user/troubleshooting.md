@@ -113,7 +113,7 @@ In 1.1.0, a file with a chain of `[`, each inside the one before, such as `[[[â€
 
 ### State diagram says "no candidates found"
 
-The state-machine detector requires three signals in your source:
+The state-machine detector looks for three signals in your source. It needs the first two and a function of the type that assigns the property a case; without the third, the candidate has low confidence.
 
 1. An `enum` with **no associated values** (cases are pure states).
 2. A property somewhere else typed as that enum.
@@ -125,7 +125,9 @@ Run with `--list` to see what was found at each confidence level:
 swiftumlbridge state Sources/ --list
 ```
 
-If a candidate is reported at low/medium confidence, the heuristic found signals 1 and 2 but no switch-driven mutation. Either add an explicit `switch` over the state property, or render the partial machine with `--state HostType.EnumType` anyway.
+If nothing is found, check that the assignment is written `state = .next` in a `func`, not in a closure of a SwiftUI `body`, an observer or an initializer; that the property's type is the enum's plain name, not an optional; and that the enum, the property and the function are in one file. [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature) lists what is found and what isn't.
+
+If a candidate is reported at medium confidence, its property has no written type: write `var state: Light = .red` rather than `var state = Light.red`. If it is reported at low confidence, the heuristic found signals 1 and 2 but no assignment under a `case` of a `switch` over the property. Either add one, or render the partial machine with `--state HostType.EnumType` anyway.
 
 ### `swift package describe failed` from `classdiagram --package` or `component`
 

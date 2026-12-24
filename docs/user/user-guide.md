@@ -702,10 +702,17 @@ swiftumlbridge activity Sources/ --entry MyService.run --config ./configs/diagra
 The `state` subcommand auto-detects state machines in your source and renders their transitions. The detection heuristic looks for three pieces of evidence:
 
 1. An `enum` with no associated values whose cases represent states.
-2. A property on another type typed as that enum.
+2. A property on another type, with that enum written as its type.
 3. Mutations of that property through a `switch`, such as `switch self.prop { case .x: self.prop = .y }`.
 
-When all three are present, the candidate is reported as HIGH confidence. Partial matches produce medium and low confidence candidates.
+When all three are present, the candidate is reported as HIGH confidence. Partial matches produce lower ones:
+
+- **Medium**: the property has no written type, so the enum is taken from its initial value, as in `var state = Light.red`.
+- **Low**: the tool can't tell which state any assignment starts from, usually because none is in a `switch` over the property. The diagram draws those transitions from `[*]`, the start marker.
+
+A candidate found in several files gets the lowest of their confidences.
+
+The exact rules are in [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature), as scenarios that run as tests.
 
 Code inside `#if` is read in every clause, since `swiftumlbridge` does not know which conditions hold. An enum case inside `#if` is a state, and an associated value in any clause rules the enum out. The same transition found more than once, for example in both branches of an `if` or in each clause of an `#if`, is drawn once.
 
