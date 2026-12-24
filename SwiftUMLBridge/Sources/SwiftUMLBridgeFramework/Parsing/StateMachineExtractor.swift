@@ -18,10 +18,18 @@ private struct StateMachinePropertyInfo {
     let typeInferred: Bool
 }
 
+/// An enum case that a `case` of a switch matches, with its own `where` clause.
+private struct StateMachineSwitchSource {
+    let caseName: String
+    let guardText: String?
+}
+
 private struct StateMachineSwitchFrame {
     let subjectPropertyName: String?
-    var currentCaseName: String?
-    var currentGuardText: String?
+    /// The enum cases the `case` being read can be entered from. Empty in `default:`.
+    var sources: [StateMachineSwitchSource] = []
+    /// The enum cases that fall through to the next `case`.
+    var fallingThrough: [StateMachineSwitchSource] = []
 }
 
 private struct StateMachineObservedTransition {
@@ -29,9 +37,9 @@ private struct StateMachineObservedTransition {
     let funcName: String
     let propertyName: String
     let rhsCaseName: String
-    /// The case of the switch over the property that the assignment is in, or nil if it is in none.
-    let switchCaseName: String?
-    let switchGuardText: String?
+    /// The enum cases the assignment starts from: those of the `case` it is in, in a switch over
+    /// the property. Empty if they are unknown.
+    let sources: [StateMachineSwitchSource]
 }
 
 final class StateMachineExtractor: TypeStackVisitor {
@@ -136,21 +144,44 @@ final class StateMachineExtractor: TypeStackVisitor {
     // MARK: - Switch tracking
 
     override func visit(_ node: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
-        switchStack.append(SwitchFrame(
-            subjectPropertyName: Self.propertyName(from: node.subject),
-            currentCaseName: nil,
-            currentGuardText: nil
-        ))
+        switchStack.append(SwitchFrame(subjectPropertyName: Self.propertyName(from: node.subject)))
         return .visitChildren
     }
     override func visitPost(_: SwitchExprSyntax) { switchStack.removeLast() }
 
     override func visit(_ node: SwitchCaseSyntax) -> SyntaxVisitorContinueKind {
-        guard !switchStack.isEmpty else { return .visitChildren }
-        let parsed = Self.extractEnumCaseLabel(from: node)
-        switchStack[switchStack.count - 1].currentCaseName = parsed.caseName
-        switchStack[switchStack.count - 1].currentGuardText = parsed.guardText
+        guard var frame = switchStack.popLast() else { return .visitChildren }
+        let isDefault = node.label.is(SwitchDefaultLabelSyntax.self)
+        // A `case` that the one before falls through to is entered from that one's cases too.
+        // `default:` stays unknown, since it stands for other cases as well.
+        frame.sources = (isDefault ? [] : frame.fallingThrough) + Self.enumCases(in: node)
+        frame.fallingThrough = []
+        switchStack.append(frame)
         return .visitChildren
+    }
+
+    override func visit(_: FallThroughStmtSyntax) -> SyntaxVisitorContinueKind {
+        if let frame = switchStack.last { switchStack[switchStack.count - 1].fallingThrough = frame.sources }
+        return .skipChildren
+    }
+
+    /// Reads each clause of an `#if` around whole `case`s as if it were the only one, since no build
+    /// has two: what falls through to the `#if` falls to the first `case` of every clause, and what
+    /// falls out of any clause falls to the `case` after `#endif`.
+    override func visit(_ node: IfConfigDeclSyntax) -> SyntaxVisitorContinueKind {
+        guard node.parent?.is(SwitchCaseListSyntax.self) == true, let frame = switchStack.last else {
+            return super.visit(node)
+        }
+        let index = switchStack.count - 1
+        let hasElse = node.clauses.contains { $0.poundKeyword.tokenKind == .poundElse }
+        var fallingOut = hasElse ? [] : frame.fallingThrough
+        for clause in node.clauses {
+            switchStack[index].fallingThrough = frame.fallingThrough
+            walk(clause)
+            fallingOut += switchStack[index].fallingThrough
+        }
+        switchStack[index].fallingThrough = fallingOut
+        return .skipChildren
     }
 
     // MARK: - Assignment detection
@@ -171,16 +202,13 @@ final class StateMachineExtractor: TypeStackVisitor {
 
             // The innermost switch over the property says where the assignment starts from, whatever
             // other switches are between them, such as one over an event (#316).
-            let activeSwitch = switchStack.last {
-                $0.subjectPropertyName == propertyName && $0.currentCaseName != nil
-            }
+            let activeSwitch = switchStack.last { $0.subjectPropertyName == propertyName }
             observedTransitions.append(ObservedTransition(
                 typeName: typeName,
                 funcName: funcName,
                 propertyName: propertyName,
                 rhsCaseName: rhsCase,
-                switchCaseName: activeSwitch?.currentCaseName,
-                switchGuardText: activeSwitch?.currentGuardText
+                sources: activeSwitch?.sources ?? []
             ))
         }
         return .visitChildren
@@ -209,19 +237,19 @@ final class StateMachineExtractor: TypeStackVisitor {
         return memberAccess.declName.baseName.memberReferenceName
     }
 
-    /// Extract the enum case label and optional `where`-clause guard from a `case .foo:` switch case.
-    private static func extractEnumCaseLabel(from node: SwitchCaseSyntax)
-        -> (caseName: String?, guardText: String?) {
-        guard case .case(let label) = node.label else { return (nil, nil) }
-        for item in label.caseItems {
+    /// The enum cases that a `case .foo, .bar where …:` matches, each with its own `where` clause:
+    /// in Swift the clause belongs to the one pattern before it (#317).
+    private static func enumCases(in node: SwitchCaseSyntax) -> [StateMachineSwitchSource] {
+        guard case .case(let label) = node.label else { return [] }
+        return label.caseItems.compactMap { item in
             guard let pattern = item.pattern.as(ExpressionPatternSyntax.self),
                   let memberAccess = pattern.expression.as(MemberAccessExprSyntax.self),
-                  memberAccess.base == nil else { continue }
-            let caseName = memberAccess.declName.baseName.memberReferenceName
-            let guardText = item.whereClause?.condition.singleLineDescription
-            return (caseName, guardText)
+                  memberAccess.base == nil else { return nil }
+            return StateMachineSwitchSource(
+                caseName: memberAccess.declName.baseName.memberReferenceName,
+                guardText: item.whereClause?.condition.singleLineDescription
+            )
         }
-        return (nil, nil)
     }
 
     // MARK: - Post-processing
@@ -245,9 +273,9 @@ final class StateMachineExtractor: TypeStackVisitor {
         let enumType = propertyInfo.typeName
         guard let cases = simpleEnums[enumType] else { return nil }
 
-        guard let classified = classifyTransitions(
+        let classified = classifyTransitions(
             group: group, propertyInfo: propertyInfo, propertyName: first.propertyName
-        ) else { return nil }
+        )
 
         return StateMachineModel(
             hostType: first.typeName,
@@ -263,13 +291,14 @@ final class StateMachineExtractor: TypeStackVisitor {
         group: [ObservedTransition],
         propertyInfo: PropertyInfo,
         propertyName: String
-    ) -> ClassifiedTransitions? {
-        let switched: [StateTransition] = group.compactMap { obs in
-            guard let from = obs.switchCaseName else { return nil }
-            return StateTransition(
-                from: from, toState: obs.rhsCaseName,
-                trigger: obs.funcName, guardText: obs.switchGuardText
-            )
+    ) -> ClassifiedTransitions {
+        let switched: [StateTransition] = group.flatMap { obs in
+            obs.sources.map { source in
+                StateTransition(
+                    from: source.caseName, toState: obs.rhsCaseName,
+                    trigger: obs.funcName, guardText: source.guardText
+                )
+            }
         }
         if !switched.isEmpty {
             let confidence: DetectionConfidence = propertyInfo.typeInferred ? .medium : .high
@@ -278,11 +307,10 @@ final class StateMachineExtractor: TypeStackVisitor {
                 : []
             return ClassifiedTransitions(transitions: Self.uniqued(switched), confidence: confidence, notes: notes)
         }
-        let unknown: [StateTransition] = group.compactMap { obs in
-            guard obs.switchCaseName == nil else { return nil }
-            return StateTransition(from: "*", toState: obs.rhsCaseName, trigger: obs.funcName)
+        // No assignment has a source by here.
+        let unknown = group.map { obs in
+            StateTransition(from: "*", toState: obs.rhsCaseName, trigger: obs.funcName)
         }
-        guard !unknown.isEmpty else { return nil }
         return ClassifiedTransitions(
             transitions: Self.uniqued(unknown),
             confidence: .low,

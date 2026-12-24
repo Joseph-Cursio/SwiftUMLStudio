@@ -134,6 +134,12 @@ do not.
 
 ### Fixed — Bridge
 
+- **State diagrams draw a transition from every case a switch case lists**
+  (#317). `case .idle, .paused: phase = .running` was drawn from `idle`
+  only, with high confidence and nothing said. It is now a transition from
+  each, with the `where` clause on the one case it belongs to. A case that
+  ends in `fallthrough` is also a source of the next case's transitions,
+  unless that is `default:`.
 - **State diagrams keep the source of a transition in a nested switch**
   (#316). An assignment under `case .start:` of a `switch event`, itself
   inside `case .idle:` of a `switch phase`, lost its source. A machine

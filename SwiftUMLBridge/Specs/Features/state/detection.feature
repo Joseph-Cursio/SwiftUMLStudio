@@ -654,10 +654,88 @@ Feature: A state machine is an enum property and the code that assigns it
         | from | to   | trigger |
         | idle | done | step    |
 
-    # Today only the first case is a source, idle.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/317
-    @wip
-    Scenario: A switch case that lists several cases is a transition from each
+    Scenario: A switch case that lists several cases is a transition from each, with its own guard
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, failed, running }
+        final class Job {
+            var phase: Phase = .idle
+            var isReady = true
+            func start() {
+                switch phase {
+                case .idle, .paused, .failed where isReady: phase = .running
+                case .failed, .running: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from   | to      | trigger | guard   |
+        | idle   | running | start   |         |
+        | paused | running | start   |         |
+        | failed | running | start   | isReady |
+
+    Scenario: A switch case that falls through to the next is a source of its transitions too
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle:
+                    print("first start")
+                    fallthrough
+                case .paused:
+                    phase = .running
+                case .running:
+                    phase = .done
+                case .done:
+                    break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | step    |
+        | paused  | running | step    |
+        | running | done    | step    |
+
+    # default stands for other cases too, so its transitions have no known source, and are left out as any such are.
+    Scenario: Falling through reaches only the next case of the same switch, and not default
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        enum Event { case start, resume }
+        final class Job {
+            var phase: Phase = .idle
+            func handle(_ event: Event) {
+                switch phase {
+                case .idle:
+                    switch event {
+                    case .start: fallthrough
+                    case .resume: phase = .running
+                    }
+                case .paused:
+                    phase = .done
+                case .running:
+                    fallthrough
+                default:
+                    phase = .idle
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from   | to      | trigger |
+        | idle   | running | handle  |
+        | paused | done    | handle  |
+
+    Scenario: A switch over the property inside another over it gives the source
       Given the Swift source:
         """swift
         enum Phase { case idle, paused, running }
@@ -665,7 +743,11 @@ Feature: A state machine is an enum property and the code that assigns it
             var phase: Phase = .idle
             func start() {
                 switch phase {
-                case .idle, .paused: phase = .running
+                case .idle, .paused:
+                    switch phase {
+                    case .paused: phase = .running
+                    default: phase = .paused
+                    }
                 case .running: break
                 }
             }
@@ -674,8 +756,38 @@ Feature: A state machine is an enum property and the code that assigns it
       Then the candidate Job.Phase has high confidence
       And its transitions are:
         | from   | to      | trigger |
-        | idle   | running | start   |
         | paused | running | start   |
+
+    # Today the last two are drawn from idle.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/323
+    @wip
+    Scenario: An assignment after another in the same case starts from the state assigned
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, done, failed }
+        final class Job {
+            var phase: Phase = .idle
+            func load() async {
+                switch phase {
+                case .idle:
+                    phase = .loading
+                    if await fetch() {
+                        phase = .done
+                    } else {
+                        phase = .failed
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | loading | load    |
+        | loading | done    | load    |
+        | loading | failed  | load    |
 
     # Today the first is no candidate, and the second has low confidence and the source *.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/318
@@ -828,6 +940,85 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | paused  | step    |
         | idle    | running | step    |
         | running | idle    | step    |
+
+    Scenario: Falling through skips the other clauses
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                #if DEBUG
+                case .idle: fallthrough
+                #else
+                case .paused: phase = .done
+                #endif
+                case .running: phase = .paused
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to     | trigger |
+        | paused  | done   | step    |
+        | idle    | paused | step    |
+        | running | paused | step    |
+
+    Scenario: Falling through reaches the first case of every clause
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle: fallthrough
+                #if DEBUG
+                case .paused: phase = .running
+                #else
+                case .running: phase = .done
+                #endif
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | step    |
+        | paused  | running | step    |
+        | idle    | done    | step    |
+        | running | done    | step    |
+
+    Scenario: Falling through an #if with no #else reaches the case after it too
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, paused, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func step() {
+                switch phase {
+                case .idle: fallthrough
+                #if DEBUG
+                case .paused: phase = .running
+                #endif
+                case .running: phase = .done
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | step    |
+        | paused  | running | step    |
+        | idle    | done    | step    |
+        | running | done    | step    |
 
     Scenario: An associated value in any clause rules the enum out
       Given the Swift source:
