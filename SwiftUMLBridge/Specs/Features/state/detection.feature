@@ -1015,21 +1015,19 @@ Feature: A state machine is an enum property and the code that assigns it
         | from | to      | trigger |
         | idle | loading | load    |
 
-    # Today the first is no candidate, and the second has low confidence and the source *.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/318
-    @wip
+    # The property and the enum may be declared anywhere in the file.
     Scenario Outline: A case can be written with its enum's name in <place>
       Given the Swift source:
         """swift
-        enum Phase { case idle, running }
         final class Job {
-            var phase: Phase = .idle
             func start() {
                 switch phase {
                 case <source>: phase = <destination>
                 default: break
                 }
             }
+            var phase: Phase = .idle
+            enum Phase { case idle, running }
         }
         """
       Then the candidate Job.Phase has high confidence
@@ -1038,9 +1036,39 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle | running | start   |
 
       Examples:
-        | place          | source     | destination   |
-        | the assignment | .idle      | Phase.running |
-        | the switch     | Phase.idle | .running      |
+        | place                         | source          | destination       |
+        | the assignment                | .idle           | Phase.running     |
+        | the switch                    | Phase.idle      | .running          |
+        | both, with the type around it | Self.Phase.idle | Job.Phase.running |
+
+    # The value may be any case, and Swift reads a static property only when the code runs.
+    Scenario Outline: <value> isn't a case, so assigning it is no transition
+      Given the Swift source:
+        """swift
+        enum Phase {
+            case idle, running
+            static let start = Phase.idle
+        }
+        final class Job {
+            func copy(other: Job) {
+                switch phase {
+                case .idle: phase = <value>
+                case .running: phase = .idle
+                }
+            }
+            var phase: Phase = .idle
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to   | trigger |
+        | running | idle | copy    |
+
+      Examples:
+        | value            |
+        | other.phase      |
+        | Defaults.running |
+        | Phase.start      |
 
   Rule: The first case is the initial state, and a case named as an end can be a final one
 

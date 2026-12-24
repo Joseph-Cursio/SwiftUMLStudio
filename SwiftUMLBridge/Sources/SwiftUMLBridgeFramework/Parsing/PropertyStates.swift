@@ -87,15 +87,14 @@ extension ExprSyntax {
 extension SwitchCaseSyntax {
     /// The enum cases that a `case .foo, .bar where …:` matches, each with its own `where` clause:
     /// in Swift the clause belongs to the one pattern before it (#317).
-    var matchedStates: [PropertyState] {
+    /// `enumCase` reads the case that a pattern names.
+    func matchedStates(readBy enumCase: (ExprSyntax) -> String?) -> [PropertyState] {
         guard case .case(let label) = label else { return [] }
         return label.caseItems.compactMap { item in
             guard let pattern = item.pattern.as(ExpressionPatternSyntax.self),
-                  let memberAccess = pattern.expression.as(MemberAccessExprSyntax.self),
-                  memberAccess.base == nil else { return nil }
+                  let caseName = enumCase(pattern.expression) else { return nil }
             return PropertyState(
-                caseName: memberAccess.declName.baseName.memberReferenceName,
-                guardText: item.whereClause?.condition.singleLineDescription
+                caseName: caseName, guardText: item.whereClause?.condition.singleLineDescription
             )
         }
     }

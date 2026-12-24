@@ -27,6 +27,9 @@ class PropertyStatesVisitor: TypeStackVisitor {
         set { body.states = newValue }
     }
 
+    /// The enum case that `expr` names, as a value of `property`. Nil if it can't be read.
+    func enumCase(from _: ExprSyntax, for _: String) -> String? { nil }
+
     // MARK: - Bodies
 
     private func enterBody() -> SyntaxVisitorContinueKind {
@@ -155,7 +158,7 @@ class PropertyStatesVisitor: TypeStackVisitor {
         states = current.atStart
         states.merge(current.fallingThrough)
         if let property = current.property {
-            let matched = node.matchedStates
+            let matched = node.matchedStates { enumCase(from: $0, for: property) }
             let fallen = current.fallingThrough[property] ?? []
             if matched.isEmpty {
                 // `default:`, or a pattern that can't be read, is what is left of the cases known

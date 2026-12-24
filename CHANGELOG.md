@@ -134,6 +134,9 @@ do not.
 
 ### Fixed — Bridge
 
+- **State diagrams read a case written with its enum's name** (#318).
+  `phase = Phase.running` was no transition, and `case Phase.idle:` lost
+  the state it starts from. `Job.Phase.running` is read too.
 - **A second assignment in a switch case is drawn from the state just
   assigned** (#323). `case .idle: phase = .loading`, then `phase = .done`
   once the work is over, drew both arrows from `idle`. The state is now
