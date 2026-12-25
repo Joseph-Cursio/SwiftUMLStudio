@@ -22,10 +22,10 @@ struct DiagramPreviewView: View {
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
-    /// The banners above the diagram: medium or low state-machine confidence, a layout fallback, and sources
+    /// The banners above the diagram: notes on a state machine, a layout fallback, and sources
     /// read with notices.
     @ViewBuilder private var banners: some View {
-        if let model = lowConfidenceModel {
+        if let model = stateMachineBannerModel {
             StateMachineConfidenceBanner(model: model)
         }
         if let reason = LayoutFallbackBanner.reason(
@@ -263,22 +263,23 @@ struct DiagramPreviewView: View {
         .accessibilityIdentifier("revealInSourceButton")
     }
 
-    private var lowConfidenceModel: StateMachineModel? {
-        Self.lowConfidenceModel(
+    private var stateMachineBannerModel: StateMachineModel? {
+        Self.stateMachineBannerModel(
             diagramMode: viewModel.diagramMode,
             stateMachineModel: viewModel.currentStateMachineModel
         )
     }
 
     /// Returns the state machine model that should drive the confidence banner,
-    /// or `nil` when the banner should stay hidden. Exposed for testing.
-    static func lowConfidenceModel(
+    /// or `nil` when the banner should stay hidden: with high confidence and nothing to note.
+    /// Exposed for testing.
+    static func stateMachineBannerModel(
         diagramMode: DiagramMode,
         stateMachineModel: StateMachineModel?
     ) -> StateMachineModel? {
         guard diagramMode == .stateMachine,
               let model = stateMachineModel,
-              model.confidence != .high
+              model.confidence != .high || !model.notes.isEmpty
         else { return nil }
         return model
     }

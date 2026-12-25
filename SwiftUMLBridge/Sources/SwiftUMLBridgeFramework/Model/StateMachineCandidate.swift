@@ -17,6 +17,8 @@ struct StateMachineCandidate {
     var propertyNames: Set<String> = []
     let cases: [String]
     let transitions: [StateTransition]
+    /// Those that aren't in `transitions`, as the state they start from is unknown (#315).
+    var omittedTransitions: [StateTransition] = []
     let confidence: DetectionConfidence
     let notes: [String]
 
@@ -115,6 +117,8 @@ struct StateMachineCandidate {
         if Set(group.map { Set($0.cases) }).count > 1 {
             allNotes.append("\(first.enumName) has different cases in different places; they are read as one enum.")
         }
+        let drawn = group.flatMap(\.transitions).withoutRepeats()
+        let omitted = group.flatMap(\.omittedTransitions).withoutRepeats()
         return Self(
             // An extension in one file may write out the types around it: `extension Media.Player`.
             hostName: group.map(\.hostName).min { $0.count < $1.count } ?? first.hostName,
@@ -124,7 +128,9 @@ struct StateMachineCandidate {
             propertyName: first.propertyName,
             propertyNames: first.propertyNames,
             cases: group.flatMap(\.cases).withoutRepeats(),
-            transitions: group.flatMap(\.transitions).withoutRepeats(),
+            transitions: drawn,
+            // A file where no transition has a known source draws them all.
+            omittedTransitions: omitted.filter { !drawn.contains($0) },
             confidence: group.map(\.confidence).min() ?? first.confidence,
             notes: allNotes.withoutRepeats()
         )
@@ -137,11 +143,20 @@ struct StateMachineCandidate {
             states: states,
             transitions: transitions,
             confidence: confidence,
-            notes: notes,
+            notes: notes + [omissionNote].compactMap(\.self),
             identifier: identifier,
             hostFullName: hostFullName,
             otherNames: Set(names + propertyNames.flatMap { ["\(shortName).\($0)", "\(fullName).\($0)"] })
         ).notingCasesNotDrawn()
+    }
+
+    private var omissionNote: String? {
+        guard !omittedTransitions.isEmpty else { return nil }
+        let isOne = omittedTransitions.count == 1
+        let descriptions = omittedTransitions.map { "to \($0.toState) in \($0.trigger ?? "")()" }
+        return "The diagram leaves out \(isOne ? "a transition" : "\(descriptions.count) transitions"), "
+            + "as the state \(isOne ? "it starts" : "they start") from is unknown: "
+            + "\(descriptions.joined(separator: ", "))."
     }
 
     private static let finalStateNames: Set<String> = [
@@ -153,10 +168,13 @@ struct StateMachineCandidate {
         let moves = transitions.filter { $0.from != $0.toState }
         let destinations = Set(moves.map(\.toState))
         let sources = Set(moves.map(\.from))
+        // A transition left out may leave any state but the one it goes to.
+        let omittedDestinations = Set(omittedTransitions.map(\.toState))
         return cases.enumerated().map { index, caseName in
             let isFinal = Self.finalStateNames.contains(caseName.lowercased())
                 && !sources.contains(caseName)
                 && destinations.contains(caseName)
+                && omittedDestinations.isSubset(of: [caseName])
             return StateMachineState(name: caseName, isInitial: index == 0, isFinal: isFinal)
         }
     }

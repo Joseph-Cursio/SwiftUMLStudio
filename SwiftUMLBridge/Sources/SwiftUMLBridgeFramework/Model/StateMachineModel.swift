@@ -56,8 +56,9 @@ public enum DetectionConfidence: String, Sendable, Hashable, Comparable {
 ///
 /// It is of one property of a class/struct/actor that tracks its state with an enum. Its
 /// transitions are the `self.prop = .case` assignments, from the state that a `switch` over the
-/// property shows it is in just before: the branch's case, or the one assigned since. If no
-/// assignment in a file has such a state, all of that file's are from an unknown one, written `*`.
+/// property shows it is in just before: the branch's case, or the one assigned since. One with no
+/// such state is left out, and a note says so. If no assignment to the property in a file has one,
+/// all of them there are from an unknown state, written `*`.
 public struct StateMachineModel: Sendable, Hashable {
     public let hostType: String
     public let enumType: String

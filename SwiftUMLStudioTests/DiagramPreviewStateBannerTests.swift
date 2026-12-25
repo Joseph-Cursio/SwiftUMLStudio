@@ -2,15 +2,15 @@ import SwiftUMLBridgeFramework
 @testable import SwiftUMLStudio
 import Testing
 
-@Suite("DiagramPreviewView.lowConfidenceModel")
+@Suite("DiagramPreviewView.stateMachineBannerModel")
 @MainActor
-struct DiagramPreviewViewLowConfidenceTests {
+struct DiagramPreviewStateBannerTests {
 
-    private func makeModel(confidence: DetectionConfidence) -> StateMachineModel {
+    private func makeModel(confidence: DetectionConfidence, notes: [String] = []) -> StateMachineModel {
         StateMachineModel(
             hostType: "H", enumType: "E",
             states: [], transitions: [],
-            confidence: confidence, notes: []
+            confidence: confidence, notes: notes
         )
     }
 
@@ -18,7 +18,7 @@ struct DiagramPreviewViewLowConfidenceTests {
     func wrongModeReturnsNil() {
         let model = makeModel(confidence: .low)
         #expect(
-            DiagramPreviewView.lowConfidenceModel(
+            DiagramPreviewView.stateMachineBannerModel(
                 diagramMode: .classDiagram, stateMachineModel: model
             ) == nil
         )
@@ -27,26 +27,34 @@ struct DiagramPreviewViewLowConfidenceTests {
     @Test("nil state machine model returns nil")
     func nilModelReturnsNil() {
         #expect(
-            DiagramPreviewView.lowConfidenceModel(
+            DiagramPreviewView.stateMachineBannerModel(
                 diagramMode: .stateMachine, stateMachineModel: nil
             ) == nil
         )
     }
 
-    @Test("high-confidence model returns nil")
+    @Test("high-confidence model with no notes returns nil")
     func highConfidenceReturnsNil() {
         let model = makeModel(confidence: .high)
         #expect(
-            DiagramPreviewView.lowConfidenceModel(
+            DiagramPreviewView.stateMachineBannerModel(
                 diagramMode: .stateMachine, stateMachineModel: model
             ) == nil
         )
     }
 
+    @Test("high-confidence model with a note surfaces the banner model")
+    func highConfidenceWithNoteSurfaces() {
+        let banner = DiagramPreviewView.stateMachineBannerModel(
+            diagramMode: .stateMachine, stateMachineModel: makeModel(confidence: .high, notes: ["example note"])
+        )
+        #expect(banner?.notes == ["example note"])
+    }
+
     @Test("medium-confidence model surfaces the banner model")
     func mediumConfidenceSurfaces() {
         let model = makeModel(confidence: .medium)
-        let banner = DiagramPreviewView.lowConfidenceModel(
+        let banner = DiagramPreviewView.stateMachineBannerModel(
             diagramMode: .stateMachine, stateMachineModel: model
         )
         #expect(banner?.confidence == .medium)
@@ -55,7 +63,7 @@ struct DiagramPreviewViewLowConfidenceTests {
     @Test("low-confidence model surfaces the banner model")
     func lowConfidenceSurfaces() {
         let model = makeModel(confidence: .low)
-        let banner = DiagramPreviewView.lowConfidenceModel(
+        let banner = DiagramPreviewView.stateMachineBannerModel(
             diagramMode: .stateMachine, stateMachineModel: model
         )
         #expect(banner?.confidence == .low)

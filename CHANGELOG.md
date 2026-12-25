@@ -140,12 +140,17 @@ do not.
 
 ### Fixed — Bridge
 
+- **A state machine has a note that names the transitions its diagram leaves
+  out** (#315). Once one assignment to a property has a known starting state,
+  those without one, in a `default:` or outside the `switch`, aren't drawn,
+  and a high-confidence diagram looked complete without them. `--list` now
+  names them. A state such as `done` is no longer drawn as final if one of
+  them may leave it.
 - **A state machine has a note that names the cases its diagram leaves out**
   (#314). A case that no transition uses isn't drawn, unless it is the first
   one with the start marker's arrow, and nothing said so. `--list` now prints
-  the note, and the Studio's banner for a medium- or low-confidence machine
-  has it. The confidence is unchanged; the docs no longer say that such a
-  case lowers it, or that every case is drawn.
+  the note, and the Studio's banner has it. The confidence is unchanged; the
+  docs no longer say that such a case lowers it, or that every case is drawn.
 - **Each state machine has a diagram of its own** (#313). Two properties of
   one enum, or two types with one name in different types, were drawn as one
   machine, with the states of whichever came first. They are now listed
@@ -659,6 +664,10 @@ do not.
 
 ### Fixed — Studio
 
+- **The banner above a state diagram also shows the notes on a
+  high-confidence machine** (#315), such as the transitions and cases that the
+  diagram leaves out. It was only there for medium and low confidence. With
+  high confidence and nothing to note there is still none.
 - **Two windows generating at once each show their own source-read notices.**
   Every generation drained the framework's process-wide list of notices and
   kept those about its own selection, so a window that finished first took
