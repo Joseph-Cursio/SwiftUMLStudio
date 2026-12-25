@@ -157,6 +157,7 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             propertyName: last.propertyName,
             accessedNames: declarations.accessedNames(of: last.propertyName, in: last.host),
             cases: cases,
+            initialCases: declarations.initialCases(of: propertyInfo, in: last.host),
             transitions: classified.transitions,
             omittedTransitions: classified.omitted,
             confidence: classified.confidence,

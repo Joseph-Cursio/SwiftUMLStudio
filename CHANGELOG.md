@@ -140,6 +140,12 @@ do not.
 
 ### Fixed — Bridge
 
+- **A state diagram starts at the case its property is declared with**
+  (#319). With `var phase: Phase = .running` the start marker still pointed
+  at the enum's first case. It does so now only if no case can be read
+  there, as when an `init` sets the value. A computed property starts as the
+  one that stores its value. A property with different values in different
+  `#if` clauses or files has a start arrow for each.
 - **A state machine has a note that names the transitions its diagram leaves
   out** (#315). Once one assignment to a property has a known starting state,
   those without one, in a `default:` or outside the `switch`, aren't drawn,
@@ -147,8 +153,8 @@ do not.
   names them. A state such as `done` is no longer drawn as final if one of
   them may leave it.
 - **A state machine has a note that names the cases its diagram leaves out**
-  (#314). A case that no transition uses isn't drawn, unless it is the first
-  one with the start marker's arrow, and nothing said so. `--list` now prints
+  (#314). A case that no transition uses isn't drawn, unless the start marker's
+  arrow goes to it, and nothing said so. `--list` now prints
   the note, and the Studio's banner has it. The confidence is unchanged; the
   docs no longer say that such a case lowers it, or that every case is drawn.
 - **Each state machine has a diagram of its own** (#313). Two properties of

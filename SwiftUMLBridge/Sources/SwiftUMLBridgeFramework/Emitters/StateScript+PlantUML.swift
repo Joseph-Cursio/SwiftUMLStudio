@@ -8,13 +8,13 @@ extension StateScript {
         return lines.joined(separator: "\n")
     }
 
-    /// The shared body of a state diagram — the initial pseudo-state edge, every
+    /// The shared body of a state diagram — the initial pseudo-state edges, every
     /// transition, and the final-state edges. PlantUML and Mermaid wrap this in
     /// their own header/footer; the body lines are identical.
     static func transitionLines(model: StateMachineModel) -> [String] {
         var lines: [String] = []
 
-        if let initial = model.markedInitialState {
+        for initial in model.markedInitialStates {
             lines.append("[*] --> \(initial.name)")
         }
 

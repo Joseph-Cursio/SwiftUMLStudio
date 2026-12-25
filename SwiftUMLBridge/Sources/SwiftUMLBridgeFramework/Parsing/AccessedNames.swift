@@ -2,6 +2,8 @@ import SwiftSyntax
 
 private final class AccessedNamesVisitor: SyntaxVisitor {
     private(set) var names: Set<String> = []
+    /// Only as they are written, so for `_phase` not `phase` as well.
+    private(set) var writtenNames: Set<String> = []
     /// Whether a function, initializer or subscript may give the value: `load()`, `Phase(rawValue: raw)`,
     /// `values[.phase]`.
     private(set) var usesFunction = false
@@ -53,6 +55,7 @@ private final class AccessedNamesVisitor: SyntaxVisitor {
     /// `_phase` and `$phase` are also the wrapper that stores `phase`, and what that projects.
     private func insert(_ name: String) {
         names.insert(name)
+        writtenNames.insert(name)
         if name.hasPrefix("_") || name.hasPrefix("$") { names.insert(String(name.dropFirst())) }
     }
 }
@@ -61,6 +64,8 @@ private final class AccessedNamesVisitor: SyntaxVisitor {
 private final class StoredNamesVisitor: SyntaxVisitor {
     private let newValue: String
     private(set) var names: Set<String> = []
+    /// Those that get the new value as it is, and not something made of it, or are given to change.
+    private(set) var wholeValueNames: Set<String> = []
     private(set) var usesFunction = false
 
     init(newValue: String) {
@@ -78,6 +83,19 @@ private final class StoredNamesVisitor: SyntaxVisitor {
             target.walk(elements[0])
             names.formUnion(target.names)
             usesFunction = usesFunction || target.usesFunction
+            if elements.count == 3, elements[2].is(DeclReferenceExprSyntax.self) {
+                wholeValueNames.formUnion(target.writtenNames)
+            }
+        }
+        return .visitChildren
+    }
+
+    /// `_modify { yield &_phase }`
+    override func visit(_ node: InOutExprSyntax) -> SyntaxVisitorContinueKind {
+        if node.parent?.is(YieldStmtSyntax.self) == true {
+            let target = AccessedNamesVisitor(viewMode: .sourceAccurate)
+            target.walk(node.expression)
+            wholeValueNames.formUnion(target.writtenNames)
         }
         return .visitChildren
     }
@@ -87,8 +105,15 @@ private final class StoredNamesVisitor: SyntaxVisitor {
 /// value: `_state` in `get { lock.withLock { self._state } }`.
 struct AccessedNames {
     private(set) var names: Set<String> = []
+    /// Those that the getter names, as written.
+    private var read: Set<String> = []
+    /// Those that the setter assigns the new value itself to, as written.
+    private var assigned: Set<String> = []
     /// Whether the value may also come from a function, which can read any property.
     private(set) var usesFunction = false
+
+    /// Those that store the value, and don't only have a part in it as `isDone` has in `isDone ? .done : _state`.
+    var storing: Set<String> { read.intersection(assigned) }
 
     /// Nil for a stored property with observers.
     init?(in accessors: AccessorBlockSyntax) {
@@ -105,6 +130,7 @@ struct AccessedNames {
                 let stored = StoredNamesVisitor(newValue: newValue)
                 stored.walk(accessor)
                 names.formUnion(stored.names)
+                assigned.formUnion(stored.wholeValueNames)
                 usesFunction = usesFunction || stored.usesFunction
             }
         }
@@ -114,12 +140,15 @@ struct AccessedNames {
         let visitor = AccessedNamesVisitor(viewMode: .sourceAccurate)
         visitor.walk(node)
         names.formUnion(visitor.names)
+        read.formUnion(visitor.writtenNames)
         usesFunction = usesFunction || visitor.usesFunction
     }
 
     func union(_ other: Self) -> Self {
         var result = self
         result.names.formUnion(other.names)
+        result.read.formUnion(other.read)
+        result.assigned.formUnion(other.assigned)
         result.usesFunction = usesFunction || other.usesFunction
         return result
     }

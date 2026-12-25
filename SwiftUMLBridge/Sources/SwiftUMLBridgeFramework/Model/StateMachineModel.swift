@@ -1,6 +1,9 @@
 /// A single state in a state machine (one enum case).
 public struct StateMachineState: Sendable, Hashable {
     public let name: String
+    /// Whether the property is declared with it, as in `var phase: Phase = .running`, or, if no
+    /// case can be read there, whether it is the enum's first. In each clause of an `#if` and each file the
+    /// property can start as another, and several properties can share a state, so a machine can have several.
     public let isInitial: Bool
     public let isFinal: Bool
 
@@ -113,15 +116,15 @@ public struct StateMachineModel: Sendable, Hashable {
         self.otherNames = otherNames
     }
 
-    /// The state that a diagram's start marker points at. Nil if transitions with an unknown source start
+    /// The states that a diagram's start marker points at. Empty if transitions with an unknown source start
     /// there instead.
-    var markedInitialState: StateMachineState? {
-        transitions.contains { $0.from == "*" } ? nil : states.first(where: \.isInitial)
+    var markedInitialStates: [StateMachineState] {
+        transitions.contains { $0.from == "*" } ? [] : states.filter(\.isInitial)
     }
 
     /// The states that are in a diagram. It is made of arrows, so a case that has none isn't.
     var drawnStates: [StateMachineState] {
-        let names = Set(transitions.flatMap { [$0.from, $0.toState] } + [markedInitialState?.name].compactMap(\.self))
+        let names = Set(transitions.flatMap { [$0.from, $0.toState] } + markedInitialStates.map(\.name))
         return states.filter { $0.isFinal || names.contains($0.name) }
     }
 
