@@ -59,7 +59,25 @@ struct DiagramPreviewViewTests {
         }
     }
 
-    @Test("high-confidence state machine does not show the banner")
+    @Test("high-confidence state machine with a note shows the banner")
+    func highConfidenceNoteAppears() async throws {
+        let viewModel = DiagramViewModel(persistenceController: .init(inMemory: true))
+        viewModel.diagramMode = .stateMachine
+        viewModel.stateIdentifier = "H.E"
+        viewModel.availableStateMachines = [
+            StateMachineModel(
+                hostType: "H", enumType: "E",
+                states: [], transitions: [],
+                confidence: .high, notes: ["example note"]
+            ),
+        ]
+        try await DiagramPreviewView(viewModel: viewModel).inspectHosted { view in
+            let banner = try view.find(viewWithAccessibilityIdentifier: "stateMachineConfidenceBanner")
+            #expect((try? banner.find(text: "• example note")) != nil)
+        }
+    }
+
+    @Test("high-confidence state machine with nothing to note does not show the banner")
     func highConfidenceBannerHidden() async throws {
         let viewModel = DiagramViewModel(persistenceController: .init(inMemory: true))
         viewModel.diagramMode = .stateMachine

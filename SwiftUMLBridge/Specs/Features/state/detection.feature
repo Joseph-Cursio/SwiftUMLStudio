@@ -560,8 +560,6 @@ Feature: A state machine is an enum property and the code that assigns it
         | The same assignment twice      | var phase: Phase = .idle                          | if isReady { phase = .running } else { phase = .running }                  |
 
     # There is a switch over the property, but default doesn't say which cases it stands for.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/315
-    @undecided
     Scenario: An assignment in the switch's default gives low confidence
       Given the Swift source:
         """swift
@@ -765,11 +763,9 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle   | failed  | start   |
         | failed | running | start   |
 
-    # Once one assignment has a source, those without one are left out: here two of the three. The confidence is still
-    # high, no note says that running is assigned, and done is final though reset leaves it.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/315
-    @undecided
-    Scenario: Assignments with no known source are left out when another has one
+    # Once one assignment has a source, those without one are left out, and a note says which. Done isn't final, as reset
+    # may leave it.
+    Scenario: Assignments with no known source are left out, with a note, when another has one
       Given the Swift source:
         """swift
         enum Phase { case idle, running, done }
@@ -785,14 +781,14 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate | confidence | note                                                                |
-        | Job.Phase | high       | The diagram leaves out running, as none of its transitions uses it. |
+        | candidate | confidence | note                                                                                                                                                                                         |
+        | Job.Phase | high       | The diagram leaves out 2 transitions, as the state they start from is unknown: to running in step(), to idle in reset(). The diagram leaves out running, as none of its transitions uses it. |
       And the candidate Job.Phase has high confidence
       And its states are:
         | state   | initial | final |
         | idle    | yes     |       |
         | running |         |       |
-        | done    |         | yes   |
+        | done    |         |       |
       And its transitions are:
         | from | to   | trigger |
         | idle | done | step    |

@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftUMLBridgeFramework
 
+/// The notes on a state machine, under a headline that warns if its detection is unsure.
 struct StateMachineConfidenceBanner: View {
     let model: StateMachineModel
 
@@ -27,18 +28,22 @@ struct StateMachineConfidenceBanner: View {
     }
 
     var symbol: String {
-        model.confidence == .medium ? "info.circle.fill" : "exclamationmark.triangle.fill"
+        model.confidence == .low ? "exclamationmark.triangle.fill" : "info.circle.fill"
     }
 
     var tint: SwiftUI.Color {
-        model.confidence == .medium ? .orange : .red
+        switch model.confidence {
+        case .high: return .blue
+        case .medium: return .orange
+        case .low: return .red
+        }
     }
 
     var headline: String {
         switch model.confidence {
         case .medium: return "Partially inferred state machine"
         case .low: return "Low-confidence state machine"
-        case .high: return ""
+        case .high: return "About this state machine"
         }
     }
 }

@@ -742,6 +742,8 @@ swiftumlbridge state Sources/ --state TrafficLight.Color
 
 The diagram's edges are the transitions found, and its nodes are the enum cases they go between, plus the first case, which the start marker points at unless the transitions themselves start there. Any other case is left out. That doesn't lower the confidence, but `--list` prints a note that names it.
 
+A transition whose starting state is unknown, such as an assignment outside a `switch` over the property or in its `default:`, is drawn from the start marker if no assignment to the same property in the same file has a known one. Otherwise it is left out, and `--list` prints a note that names it. A state that it may leave isn't drawn as final.
+
 ### Format and Output
 
 The `--format`, `--output`, and `--config` flags behave as they do for `classdiagram`, except that state diagrams have no Nomnoml or SVG emitter: `--format nomnoml` and `--format svg` both fall back to Mermaid `stateDiagram-v2` text.

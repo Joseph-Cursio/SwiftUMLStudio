@@ -13,7 +13,7 @@ struct StateMachineConfidenceBannerTests {
             states: [StateMachineState(name: "idle", isInitial: true)],
             transitions: [],
             confidence: confidence,
-            notes: confidence == .high ? [] : ["example note"]
+            notes: ["example note"]
         )
     }
 
@@ -33,9 +33,11 @@ struct StateMachineConfidenceBannerTests {
         #expect(banner.headline == "Low-confidence state machine")
     }
 
-    @Test("high confidence headline is empty (view suppresses banner)")
-    func highConfidenceHeadlineEmpty() {
+    @Test("high confidence uses info symbol and blue tint, and warns of nothing")
+    func highConfidenceStyling() {
         let banner = StateMachineConfidenceBanner(model: makeModel(confidence: .high))
-        #expect(banner.headline.isEmpty)
+        #expect(banner.symbol == "info.circle.fill")
+        #expect(banner.tint == .blue)
+        #expect(banner.headline == "About this state machine")
     }
 }

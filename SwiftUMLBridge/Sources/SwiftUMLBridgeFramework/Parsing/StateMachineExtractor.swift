@@ -3,11 +3,15 @@ import SwiftSyntax
 
 private struct StateMachineClassifiedTransitions {
     let transitions: [StateTransition]
+    /// Those left out, as their source is unknown and that of others isn't.
+    var omitted: [StateTransition] = []
     let confidence: DetectionConfidence
     let notes: [String]
 }
 
 private struct StateMachineObservedTransition {
+    /// The assignment. One in a loop can be observed twice, with other sources the second time.
+    let assignment: SyntaxIdentifier
     let host: DeclaredTypes.Path
     let property: StateMachinePropertyInfo
     let funcName: String
@@ -22,8 +26,9 @@ private struct StateMachineObservedTransition {
 /// Heuristic (M1): an enum used as a state property on a host type (class/struct/actor), with
 /// `self.prop = .case` assignments in its functions. Each is a transition from the state that a
 /// `switch self.prop` shows the property is in just before: the branch's case, or the one assigned
-/// since. If none has such a state, all are from an unknown one and the candidate has low
-/// confidence. Enums with associated values on any case are rejected.
+/// since. One with no such state is left out, and a note says so. If none has one, all are from an
+/// unknown state and the candidate has low confidence. Enums with associated values on any case are
+/// rejected.
 final class StateMachineExtractor: PropertyStatesVisitor {
 
     private typealias PropertyInfo = StateMachinePropertyInfo
@@ -99,6 +104,7 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             let rhsCase = isWholeValue ? enumCase(from: rhs, for: propertyName) : nil
             if let rhsCase {
                 observedTransitions.append(ObservedTransition(
+                    assignment: rhs.id,
                     host: host,
                     property: property,
                     funcName: funcName,
@@ -152,6 +158,7 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             accessedNames: declarations.accessedNames(of: last.propertyName, in: last.host),
             cases: cases,
             transitions: classified.transitions,
+            omittedTransitions: classified.omitted,
             confidence: classified.confidence,
             notes: classified.notes
         )
@@ -172,16 +179,22 @@ final class StateMachineExtractor: PropertyStatesVisitor {
         }
         // The same assignment in both branches of an `if`, or in each clause of an `#if`, is one
         // transition (#135).
+        let withSource = Set(group.filter { !$0.sources.isEmpty }.map(\.assignment))
+        let withoutSource = group.filter { !withSource.contains($0.assignment) }
+        let unknown = withoutSource.map { obs in
+            StateTransition(from: "*", toState: obs.rhsCaseName, trigger: obs.funcName)
+        }
         if !switched.isEmpty {
             let confidence: DetectionConfidence = propertyInfo.typeInferred ? .medium : .high
             let notes = propertyInfo.typeInferred
                 ? ["Enum type inferred from initializer; no explicit annotation."]
                 : []
-            return ClassifiedTransitions(transitions: switched.withoutRepeats(), confidence: confidence, notes: notes)
-        }
-        // No assignment has a source by here.
-        let unknown = group.map { obs in
-            StateTransition(from: "*", toState: obs.rhsCaseName, trigger: obs.funcName)
+            return ClassifiedTransitions(
+                transitions: switched.withoutRepeats(),
+                omitted: unknown.withoutRepeats(),
+                confidence: confidence,
+                notes: notes
+            )
         }
         return ClassifiedTransitions(
             transitions: unknown.withoutRepeats(),

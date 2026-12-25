@@ -11,7 +11,7 @@ struct StateMachineDrawnStatesTests {
         ("switch phase { case .paused: phase = .paused; default: break }", ["running", "done"]),
         ("phase = .running", ["idle", "paused", "done"]),
         ("phase = .idle", ["running", "paused", "done"]),
-        // The last one isn't in the diagram, as its source is unknown (#315).
+        // The last one isn't in the diagram, as its source is unknown (#315): the note before says so.
         (
             "switch phase { case .idle: phase = .running; case .running: phase = .paused; default: phase = .done }",
             ["done"]
