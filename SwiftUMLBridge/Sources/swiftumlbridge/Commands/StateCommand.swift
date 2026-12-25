@@ -15,7 +15,7 @@ extension SwiftUMLBridgeCLI {
 
         @Option(
             name: [.long, .customShort("s")],
-            help: "State machine identifier as HostType.EnumType (e.g. TrafficLight.Color)"
+            help: "State machine identifier as --list prints it, HostType.EnumType (e.g. TrafficLight.Color)"
         )
         var state: String?
 
@@ -47,7 +47,13 @@ extension SwiftUMLBridgeCLI {
             )
 
             if script.text.isEmpty {
-                throw CLIError.stateCandidateNotFound(identifier: identifier)
+                let matches = StateMachineGenerator.candidates(
+                    named: identifier, in: generator.findCandidates(for: sourcePaths)
+                )
+                if matches.isEmpty { throw CLIError.stateCandidateNotFound(identifier: identifier) }
+                throw CLIError.stateCandidateAmbiguous(
+                    identifier: identifier, candidates: matches.map(\.identifier)
+                )
             }
 
             await common.output.present(script)

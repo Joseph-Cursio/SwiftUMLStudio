@@ -13,7 +13,8 @@ private struct StateMachineClassifiedTransitions {
 }
 
 private struct StateMachineObservedTransition {
-    let typeName: String
+    let host: DeclaredTypes.Path
+    let property: StateMachinePropertyInfo
     let funcName: String
     let propertyName: String
     let rhsCaseName: String
@@ -46,13 +47,12 @@ final class StateMachineExtractor: PropertyStatesVisitor {
     }
 
     override func enumCase(from expr: ExprSyntax, for property: String) -> String? {
-        declarations.enumCase(from: expr, for: property, of: typeStack.last)
+        declarations.enumCase(from: expr, for: property)
     }
 
-    /// Whether `target` is a local variable that has nothing to do with the property `name`.
-    private func isUnrelatedLocal(_ target: ExprSyntax, named name: String, in type: String) -> Bool {
+    /// Whether `target` is a local variable that has nothing to do with the property with its name.
+    private func isUnrelatedLocal(_ target: ExprSyntax) -> Bool {
         guard let reference = target.as(DeclReferenceExprSyntax.self),
-              declarations.typeProperties[type]?[name].map({ declarations.simpleEnums[$0.typeName] != nil }) == true,
               let member = sequence(first: Syntax(reference), next: \.parent)
                   .first(where: { $0.is(MemberBlockItemSyntax.self) }) else { return false }
         let locals = localVariables[member.id]
@@ -75,7 +75,7 @@ final class StateMachineExtractor: PropertyStatesVisitor {
     // MARK: - Assignment detection
 
     override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
-        guard let typeName = typeStack.last, let funcName = funcStack.last else {
+        guard let host = declarations.types.path(around: node), let funcName = funcStack.last else {
             return .visitChildren
         }
         let elements = Array(node.elements)
@@ -89,14 +89,16 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             let rhs = elements[index + 1]
             let target = lhs.assignmentTarget
             guard let propertyName = target.ownPropertyName,
-                  !isUnrelatedLocal(target, named: propertyName, in: typeName) else { continue }
+                  let property = declarations.property(propertyName, seenFrom: node),
+                  !isUnrelatedLocal(target) else { continue }
             let sources = states.sources(of: propertyName)
             // In `phase = .done == last ? .idle : .running`, the case is only part of the value.
             let isWholeValue = index + 2 == elements.count
             let rhsCase = isWholeValue ? enumCase(from: rhs, for: propertyName) : nil
             if let rhsCase {
                 observedTransitions.append(ObservedTransition(
-                    typeName: typeName,
+                    host: host,
+                    property: property,
                     funcName: funcName,
                     propertyName: propertyName,
                     rhsCaseName: rhsCase,
@@ -114,33 +116,39 @@ final class StateMachineExtractor: PropertyStatesVisitor {
 
     // MARK: - Post-processing
 
-    /// Resolve observed data into `StateMachineModel` candidates.
-    private func buildCandidates() -> [StateMachineModel] {
-        let bucketed = Dictionary(grouping: observedTransitions) { obs in
-            "\(obs.typeName)|\(obs.propertyName)"
+    /// Resolve observed data into one candidate for each property, in the order of the source.
+    private func buildCandidates() -> [StateMachineCandidate] {
+        var properties: [[String]] = []
+        var transitions: [[String]: [ObservedTransition]] = [:]
+        for transition in observedTransitions {
+            // An initializer's variable with the property's name can have another enum.
+            let property = transition.host + [transition.propertyName, transition.property.stateType.last ?? ""]
+            if transitions[property] == nil { properties.append(property) }
+            transitions[property, default: []].append(transition)
         }
-        let result = bucketed.values.compactMap(buildCandidate(from:))
-        return result.sorted { $0.identifier < $1.identifier }
+        return properties.compactMap { transitions[$0].flatMap(buildCandidate(from:)) }
     }
 
     private typealias ClassifiedTransitions = StateMachineClassifiedTransitions
 
-    private func buildCandidate(from group: [ObservedTransition]) -> StateMachineModel? {
-        guard let first = group.first,
-              let propertyInfo = declarations.typeProperties[first.typeName]?[first.propertyName] else {
-            return nil
-        }
-        let enumType = propertyInfo.typeName
-        guard let cases = declarations.simpleEnums[enumType] else { return nil }
+    private func buildCandidate(from group: [ObservedTransition]) -> StateMachineCandidate? {
+        guard let last = group.last(where: \.property.isCertain) ?? group.last,
+              let cases = declarations.types.states(of: last.property.stateType) else { return nil }
+        let propertyInfo = last.property
 
         let classified = classifyTransitions(
-            group: group, propertyInfo: propertyInfo, propertyName: first.propertyName
+            group: group, propertyInfo: propertyInfo, propertyName: last.propertyName
         )
 
-        return StateMachineModel(
-            hostType: first.typeName,
-            enumType: enumType,
-            states: buildStates(cases: cases, transitions: classified.transitions),
+        return StateMachineCandidate(
+            hostName: propertyInfo.hostName,
+            // Without the bodies around the type, which have no name.
+            hostFullName: last.host.filter { !$0.hasPrefix("{") }.joined(separator: "."),
+            enumName: propertyInfo.stateType.last ?? "",
+            enumPath: propertyInfo.isCertain ? propertyInfo.stateType : nil,
+            propertyName: last.propertyName,
+            accessedNames: declarations.accessedNames(of: last.propertyName, in: last.host),
+            cases: cases,
             transitions: classified.transitions,
             confidence: classified.confidence,
             notes: classified.notes
@@ -160,57 +168,38 @@ final class StateMachineExtractor: PropertyStatesVisitor {
                 )
             }
         }
+        // The same assignment in both branches of an `if`, or in each clause of an `#if`, is one
+        // transition (#135).
         if !switched.isEmpty {
             let confidence: DetectionConfidence = propertyInfo.typeInferred ? .medium : .high
             let notes = propertyInfo.typeInferred
                 ? ["Enum type inferred from initializer; no explicit annotation."]
                 : []
-            return ClassifiedTransitions(transitions: Self.uniqued(switched), confidence: confidence, notes: notes)
+            return ClassifiedTransitions(transitions: switched.withoutRepeats(), confidence: confidence, notes: notes)
         }
         // No assignment has a source by here.
         let unknown = group.map { obs in
             StateTransition(from: "*", toState: obs.rhsCaseName, trigger: obs.funcName)
         }
         return ClassifiedTransitions(
-            transitions: Self.uniqued(unknown),
+            transitions: unknown.withoutRepeats(),
             confidence: .low,
             notes: ["No assignment to \(propertyName) has a known source, usually because none is in a switch over it."]
         )
     }
 
-    /// `transitions` with each repeat dropped, in order. The same assignment in both branches of
-    /// an `if`, or in each clause of an `#if`, is one transition (#135).
-    private static func uniqued(_ transitions: [StateTransition]) -> [StateTransition] {
-        var seen: Set<StateTransition> = []
-        return transitions.filter { seen.insert($0).inserted }
-    }
-
-    private static let finalStateNames: Set<String> = [
-        "done", "finished", "completed", "terminated", "error"
-    ]
-
-    private func buildStates(cases: [String], transitions: [StateTransition]) -> [StateMachineState] {
-        // A transition from a state to itself neither reaches it nor leaves it.
-        let moves = transitions.filter { $0.from != $0.toState }
-        let destinations = Set(moves.map(\.toState))
-        let sources = Set(moves.map(\.from))
-        return cases.enumerated().map { index, caseName in
-            let isFinal = Self.finalStateNames.contains(caseName.lowercased())
-                && !sources.contains(caseName)
-                && destinations.contains(caseName)
-            return StateMachineState(name: caseName, isInitial: index == 0, isFinal: isFinal)
-        }
-    }
-
     // MARK: - Static factory
 
+    /// The state machines of a project that has only `source`.
+    static func extract(from source: String) -> [StateMachineModel] {
+        StateMachineCandidate.models(of: candidates(in: source))
+    }
+
     /// Parse `source`, read from `file` when there is one, and extract all candidate state machines.
-    static func extract(from source: String, file: URL? = nil) -> [StateMachineModel] {
+    static func candidates(in source: String, file: URL? = nil) -> [StateMachineCandidate] {
         ParsingStack.run {
             let sourceFile = ParsingStack.parse(source, file: file)
-            let declared = StateMachineDeclarations(viewMode: .sourceAccurate)
-            declared.walk(sourceFile)
-            let extractor = StateMachineExtractor(declarations: declared)
+            let extractor = StateMachineExtractor(declarations: StateMachineDeclarations(in: sourceFile))
             extractor.walk(sourceFile)
             return extractor.buildCandidates()
         }

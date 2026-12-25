@@ -2,7 +2,7 @@
 
 extension StateScript {
     static func buildPlantUMLText(model: StateMachineModel) -> String {
-        var lines = ["@startuml", "title \(model.hostType).\(model.enumType)"]
+        var lines = ["@startuml", "title \(model.identifier)"]
         lines += transitionLines(model: model)
         lines.append("@enduml")
         return lines.joined(separator: "\n")

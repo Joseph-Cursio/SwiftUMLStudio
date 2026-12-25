@@ -4,6 +4,7 @@ import SwiftUMLBridgeFramework
 enum CLIError: Error, CustomStringConvertible {
     case invalidEntry
     case stateCandidateNotFound(identifier: String)
+    case stateCandidateAmbiguous(identifier: String, candidates: [String])
     case erModelNotFound
     case componentModelNotFound
     case noSwiftFiles
@@ -21,6 +22,10 @@ enum CLIError: Error, CustomStringConvertible {
 
         case .stateCandidateNotFound(let identifier):
             return "No state machine candidate '\(identifier)' was found in the sources."
+
+        case let .stateCandidateAmbiguous(identifier, candidates):
+            return "'\(identifier)' names \(candidates.count) state machines. "
+                + "Use one of: \(candidates.joined(separator: ", "))."
 
         case .erModelNotFound:
             return "No persisted models (SwiftData @Model, Core Data, GRDB, SQLite.swift) were found in the sources."

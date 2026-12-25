@@ -57,4 +57,33 @@ struct InsightEngineTests {
         #expect(stateInsight != nil, "Expected a state machine insight")
         #expect(stateInsight?.description.contains("TrafficLight") == true)
     }
+    @Test("the state machine insight names each type once, and tells types with one name apart")
+    func stateMachineHosts() throws {
+        let source = """
+            enum Phase { case idle, done }
+            final class Job {
+                var upload: Phase = .idle
+                var download: Phase = .idle
+                func run() { upload = .done; download = .done }
+            }
+            struct Login {
+                final class Model {
+                    enum Step { case one, two }
+                    var step: Step = .one
+                    var phase: Phase = .idle
+                    func run() { phase = .done; step = .two }
+                }
+            }
+            struct Player { final class Model { var phase: Phase = .idle; func run() { phase = .done } } }
+            """
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("insight-\(UUID().uuidString).swift")
+        try source.write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let machines = StateMachineGenerator().findCandidates(for: [file.path])
+
+        let insights = InsightEngine.generate(from: makeSummary(stateMachines: machines))
+        let insight = try #require(insights.first { $0.title.contains("state machine") })
+        #expect(insight.title == "5 state machines detected")
+        #expect(insight.description.hasPrefix("Job, Login.Model, Player.Model — "))
+    }
 }

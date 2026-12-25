@@ -409,7 +409,7 @@ swiftumlbridge state [<paths>...] [--list | --state HostType.EnumType] [options]
 | Flag | Short | Description |
 |---|---|---|
 | `--list` | `-l` | List detected candidate state machines and exit. |
-| `--state <HostType.EnumType>` | `-s` | Render the named state machine. When omitted and `--list` is not given, the command lists candidates. |
+| `--state <HostType.EnumType>` | `-s` | Render the state machine with the name `--list` gives it. When omitted and `--list` is not given, the command lists candidates. |
 
 **Options:**
 
@@ -432,10 +432,15 @@ swiftumlbridge state Sources/ -l
 # Render a specific state machine in PlantUML, open in browser
 swiftumlbridge state Sources/ --state TrafficLight.Color
 
+# One of two machines that would both be called Job.Phase
+swiftumlbridge state Sources/ --state Job.Phase.upload
+
 # Mermaid output to stdout
 swiftumlbridge state Sources/ -s TrafficLight.Color \
   --format mermaid --output consoleOnly > state.mmd
 ```
+
+A machine is called `HostType.EnumType` when no other has that name. When several do, each gets the types around its host (`LoginView.Model.State` and `PlayerView.Model.State`), and if they are still alike, its property (`Job.Phase.upload` and `Job.Phase.download`). `--state` takes a longer name too when a shorter one would do, and lists the choices if the name you give it could mean several machines. A name that `--list` prints always means that machine.
 
 ---
 

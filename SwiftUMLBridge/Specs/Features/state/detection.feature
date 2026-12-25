@@ -232,10 +232,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | Phase? |
         | Phase! |
 
-    # Types are matched by their own names, and here one is written with the type around it.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
-    @undecided
-    Scenario Outline: <what> written with the type around it doesn't make a candidate
+    Scenario Outline: <what> can be written with the type around it
       Given the Swift source:
         """swift
         enum Flow {
@@ -244,16 +241,20 @@ Feature: A state machine is an enum property and the code that assigns it
                 var phase: <type> = .idle
             }
         }
-        extension <host> {
-            func start() { phase = .running }
+        extension Flow.Job {
+            func start() { phase = <value> }
         }
         """
-      Then there are no candidates
+      Then the candidate Job.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | *    | running | start   |
 
       Examples:
-        | what              | type       | host     |
-        | A property's enum | Flow.Phase | Job      |
-        | An extended type  | Phase      | Flow.Job |
+        | what              | type       | value              |
+        | An extended type  | Phase      | .running           |
+        | A property's enum | Flow.Phase | .running           |
+        | An assigned case  | Phase      | Flow.Phase.running |
 
     Scenario: A local variable with the property's name doesn't make a candidate
       Given the Swift source:
@@ -316,9 +317,6 @@ Feature: A state machine is an enum property and the code that assigns it
         | from | to      | trigger |
         | idle | running | start   |
 
-    # Today both are matched by the enum's own name, State, so Upload gets Player's states.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
-    @wip
     Scenario: Each type uses the enum declared in it
       Given the Swift source:
         """swift
@@ -344,9 +342,6 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | yes     |       |
         | sending |         |       |
 
-    # Today Upload.State is a candidate too, with Player's states.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
-    @wip
     Scenario: An enum that is ruled out isn't replaced by another with the same name
       Given the Swift source:
         """swift
@@ -365,11 +360,63 @@ Feature: A state machine is an enum property and the code that assigns it
         | candidate    | confidence |
         | Player.State | low        |
 
-    # The two machines are drawn as one. The order of its transitions and whether done is final differ from run to run,
-    # so this doesn't list them.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/313
-    @undecided
-    Scenario: Two properties of the same enum on one type are one candidate
+    Scenario Outline: A property's enum can be <what>
+      Given the Swift source:
+        """swift
+        enum State { case idle, running }
+        class Player {
+            enum State { case stopped, playing }
+        }
+        final class Radio<inherits> {
+            <declares>
+            var state: State = .stopped
+            func play() { state = .playing }
+        }
+        """
+      Then the candidate Radio.State has low confidence
+      And its states are:
+        | state   | initial | final |
+        | stopped | yes     |       |
+        | playing |         |       |
+
+      Examples:
+        | what                        | inherits | declares                       |
+        | one that a superclass has   | : Player |                                |
+        | one that a typealias is for |          | typealias State = Player.State |
+
+    Scenario: A computed property and the one that stores its value are one candidate
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, done }
+        final class Job {
+            private var _phase: Phase = .idle
+            var phase: Phase {
+                get { lock.withLock { _phase } }
+                set { lock.withLock { _phase = newValue } }
+            }
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                default: break
+                }
+            }
+            func finish() {
+                lock.lock()
+                switch _phase {
+                case .running: _phase = .done
+                default: break
+                }
+                lock.unlock()
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | start   |
+        | running | done    | finish  |
+
+    Scenario: Two properties of the same enum on one type are two candidates, with the property in their names
       Given the Swift source:
         """swift
         enum Phase { case idle, running, done }
@@ -390,9 +437,42 @@ Feature: A state machine is an enum property and the code that assigns it
             }
         }
         """
+      Then the candidate Job.Phase.upload has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | running |         |       |
+        | done    |         |       |
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | send    |
+      And the candidate Job.Phase.download has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | running |         |       |
+        | done    |         | yes   |
+      And its transitions are:
+        | from    | to   | trigger |
+        | running | done | fetch   |
+
+    Scenario: The property is in the name only when it is needed to tell candidates apart
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        enum Mode { case light, dark }
+        final class Job {
+            var phase: Phase = .idle
+            var last: Phase = .idle
+            var mode: Mode = .light
+            func start() { phase = .running }
+            func dim() { mode = .dark }
+        }
+        """
       Then the candidates are:
         | candidate | confidence |
-        | Job.Phase | high       |
+        | Job.Mode  | low        |
+        | Job.Phase | low        |
 
   Rule: Confidence is high when a switch over the property gives transitions their source, and the type is written
 
@@ -1358,10 +1438,7 @@ Feature: A state machine is an enum property and the code that assigns it
         """
       Then there are no candidates
 
-    # Only the last of two enums with the same name counts.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/312
-    @undecided
-    Scenario: An enum declared in each clause is the one in the last
+    Scenario: An associated value in one of the enums that the clauses declare rules it out
       Given the Swift source:
         """swift
         #if DEBUG
@@ -1374,11 +1451,11 @@ Feature: A state machine is an enum property and the code that assigns it
             func start() { phase = .running }
         }
         """
-      Then the candidate Job.Phase has low confidence
+      Then there are no candidates
 
   Rule: Each file is read on its own
 
-    Scenario: Candidates with the same name in two files are one, with the lower confidence
+    Scenario: One property written in two files is one candidate, with the lower confidence
       Given the Swift file "Mac.swift":
         """swift
         enum Phase { case idle, running }
@@ -1464,10 +1541,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | running | start   |
         | running | idle    | stop    |
 
-    # The states are the first file's alone, so they depend on the order of the files.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/313
-    @undecided
-    Scenario: Unrelated types with the same names are one candidate too
+    Scenario: Types with the same name in different types are candidates of their own, with their whole name
       Given the Swift file "Login.swift":
         """swift
         struct LoginView {
@@ -1499,17 +1573,66 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate   | confidence | note |
-        | Model.State | high       |      |
-      And the candidate Model.State has high confidence
+        | candidate              | confidence |
+        | LoginView.Model.State  | high       |
+        | PlayerView.Model.State | high       |
+      And the candidate LoginView.Model.State has high confidence
       And its states are:
         | state   | initial | final |
         | idle    | yes     |       |
         | sending |         |       |
       And its transitions are:
+        | from | to      | trigger |
+        | idle | sending | send    |
+      And the candidate PlayerView.Model.State has high confidence
+      And its states are:
+        | state   | initial | final |
+        | stopped | yes     |       |
+        | playing |         |       |
+      And its transitions are:
         | from    | to      | trigger |
-        | idle    | sending | send    |
         | stopped | playing | play    |
+
+    Scenario: One type whose enum isn't the same in every file has all of its cases, and a note
+      Given the Swift file "Mac.swift":
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      And the Swift file "Phone.swift":
+        """swift
+        enum Phase { case idle, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func finish() {
+                switch phase {
+                case .running: phase = .done
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note                                                          |
+        | Job.Phase | high       | Phase has different cases in different places; they are read as one enum. |
+      And the candidate Job.Phase has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | running |         |       |
+        | done    |         | yes   |
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | start   |
+        | running | done    | finish  |
 
     # The user guide asks for "a property on another type", and doesn't say it has to be in the enum's file. An
     # extension in a file of its own isn't matched with its type's property either.

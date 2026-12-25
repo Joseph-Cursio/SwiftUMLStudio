@@ -1,23 +1,46 @@
 import SwiftSyntax
 
+/// One declaration of a property.
+private struct StateMachineMember {
+    let hostName: String
+    let type: DeclaredTypes.StateType
+    let typeInferred: Bool
+    /// What its accessors name, if it is computed.
+    let accessedNames: AccessedNames?
+}
+
 struct StateMachinePropertyInfo {
-    let typeName: String
+    /// The name to show for the type that has the property: its own, or if an extension declares the
+    /// property, the one that is written with.
+    let hostName: String
+    /// The property's enum.
+    let stateType: DeclaredTypes.Path
+    /// Whether the file says for certain that it is this enum, and not only one with its name.
+    let isCertain: Bool
     /// True when the type came from the initializer fallback rather than an explicit annotation.
     let typeInferred: Bool
 }
 
-/// Collects what a file declares that a state machine is made of: the enums that can be its states,
-/// and the properties that can hold one.
+/// Collects the properties of a file that can hold the state of a state machine, each with its enum.
 ///
 /// It is walked before `StateMachineExtractor`, which has to know a property's enum to tell
 /// `Phase.running` from `other.phase` (#318), wherever in the file either is declared.
-final class StateMachineDeclarations: TypeStackVisitor {
-    /// Map of enum type name → ordered list of case names.
-    /// Only present when every case has no associated values.
-    private(set) var simpleEnums: [String: [String]] = [:]
+final class StateMachineDeclarations: SyntaxVisitor {
+    let types: DeclaredTypes
 
-    /// Per host type: property name → (declared type, whether type was inferred).
-    private(set) var typeProperties: [String: [String: StateMachinePropertyInfo]] = [:]
+    /// The properties of each type by name, each with its declarations. There can be several: one for each
+    /// clause of an `#if`, or a static one as well.
+    private var members: [DeclaredTypes.Path: [String: [StateMachineMember]]] = [:]
+
+    /// The names of the variables inside each initializer, accessor and closure that is a member of a type.
+    private var localNames: [SyntaxIdentifier: Set<String>] = [:]
+
+    /// The type that the last variable with each name is written with, by what its host is called there.
+    ///
+    /// It is what properties were known by before their types were looked up, and it still is where the
+    /// file doesn't say for certain what a property's type is. So it is kept as it was: a variable of an
+    /// initializer or accessor counts too, and two types with one name are one.
+    private var lastWrittenTypes: [String: [String: (name: String, isInferred: Bool)]] = [:]
 
     /// The names of Swift's own functions for printing that the file gives to something else, such as a
     /// function, a parameter or a closure.
@@ -25,72 +48,69 @@ final class StateMachineDeclarations: TypeStackVisitor {
 
     private var functionDepth = 0
 
-    // MARK: - Enum declarations (collect simple enums, then maintain the type stack)
-
-    override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind {
-        let enumName = node.name.canonicalName
-        var caseNames: [String] = []
-        var rejected = false
-
-        // Cases inside `#if` are read in every clause, so a case with associated values in any
-        // clause rejects the enum, and a case declared in more than one clause is one state (#135).
-        for decl in node.memberBlock.members.declarationsInEveryClause {
-            guard let caseDecl = decl.as(EnumCaseDeclSyntax.self) else { continue }
-            for element in caseDecl.elements {
-                if element.parameterClause != nil {
-                    rejected = true
-                    break
-                }
-                let caseName = element.name.canonicalName
-                if !caseNames.contains(caseName) { caseNames.append(caseName) }
-            }
-            if rejected { break }
-        }
-
-        if !rejected, !caseNames.isEmpty {
-            simpleEnums[enumName] = caseNames
-        }
-
-        return super.visit(node)
+    init(in file: SourceFileSyntax) {
+        types = DeclaredTypes(in: file)
+        super.init(viewMode: .sourceAccurate)
+        walk(file)
     }
 
     // MARK: - Property declarations
 
     override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
-        guard let typeName = typeStack.last else { return .visitChildren }
-        // Only consider properties declared at type-member scope, not locals inside functions.
+        guard let host = types.path(around: node), let hostName = types.shownName(around: node) else {
+            return .visitChildren
+        }
+        // Not the variables inside functions.
         guard functionDepth == 0 else { return .visitChildren }
 
         for binding in node.bindings {
             guard let identifierPattern = binding.pattern.as(IdentifierPatternSyntax.self) else {
                 continue
             }
-            let propertyName = identifierPattern.identifier.canonicalName
-
+            let name = identifierPattern.identifier.canonicalName
             if let annotation = binding.typeAnnotation {
-                let annotationText = annotation.type.canonicalDescription
-                typeProperties[typeName, default: [:]][propertyName] = StateMachinePropertyInfo(
-                    typeName: annotationText, typeInferred: false
-                )
+                lastWrittenTypes[hostName, default: [:]][name] = (annotation.type.canonicalDescription, false)
             } else if let inferred = Self.inferTypeFromInitializer(binding.initializer?.value) {
-                // Fallback for property-wrapper inferred types like `@State var state = Light.red`.
-                typeProperties[typeName, default: [:]][propertyName] = StateMachinePropertyInfo(
-                    typeName: inferred, typeInferred: true
-                )
+                lastWrittenTypes[hostName, default: [:]][name] = (inferred, true)
+            }
+            if node.parent?.is(MemberBlockItemSyntax.self) == true {
+                members[host, default: [:]][name, default: []].append(StateMachineMember(
+                    hostName: hostName, type: stateType(of: binding),
+                    typeInferred: binding.typeAnnotation == nil,
+                    accessedNames: binding.accessorBlock.flatMap { AccessedNames(in: $0) }
+                ))
+            } else if let member = Self.member(around: node) {
+                localNames[member, default: []].insert(name)
             }
         }
         return .visitChildren
     }
 
+    private func stateType(of binding: PatternBindingSyntax) -> DeclaredTypes.StateType {
+        if let annotation = binding.typeAnnotation {
+            return annotation.type.writtenType.map { types.stateType(of: $0.names, seenFrom: binding) } ?? .unknown
+        }
+        // Without an annotation, `@State var state = Light.red` still says what the type is, if `red` is a
+        // case and not a constant of another type.
+        guard let value = binding.initializer?.value.as(MemberAccessExprSyntax.self),
+              let names = value.base?.writtenType?.names else { return .unknown }
+        let type = types.stateType(of: names, seenFrom: binding)
+        guard case .states(let path) = type else { return type }
+        return types.states(of: path)?.contains(value.declName.baseName.memberReferenceName) == true ? type : .unknown
+    }
+
     /// Infer a type name from an initializer expression like `Light.red` → `"Light"`.
     private static func inferTypeFromInitializer(_ expr: ExprSyntax?) -> String? {
-        guard let expr else { return nil }
-        if let memberAccess = expr.as(MemberAccessExprSyntax.self),
-           let base = memberAccess.base?.as(DeclReferenceExprSyntax.self) {
-            let name = base.baseName.canonicalName
-            return name.first?.isUppercase == true ? name : nil
+        guard let base = expr?.as(MemberAccessExprSyntax.self)?.base?.as(DeclReferenceExprSyntax.self) else {
+            return nil
         }
-        return nil
+        let name = base.baseName.canonicalName
+        return name.first?.isUppercase == true ? name : nil
+    }
+
+    /// The member of a type that `node` is in.
+    private static func member(around node: some SyntaxProtocol) -> SyntaxIdentifier? {
+        sequence(first: Syntax(node), next: \.parent).first { $0.is(MemberBlockItemSyntax.self) }?.id
     }
 
     // MARK: - Function declarations
@@ -111,17 +131,60 @@ final class StateMachineDeclarations: TypeStackVisitor {
 
     // MARK: - Lookup
 
-    /// The enum case that `expr` names, as a value of `property` of `type`: `.running`, or
+    /// The `property` of the type around `node`, if it can hold a state.
+    func property(_ name: String, seenFrom node: some SyntaxProtocol) -> StateMachinePropertyInfo? {
+        // A function inside an initializer that has a variable with the name may mean that one.
+        let isLocal = Self.member(around: node).flatMap { localNames[$0]?.contains(name) } ?? false
+        let declared = isLocal ? [] : types.path(around: node).flatMap { members[$0]?[name] } ?? []
+        if let last = declared.last, last.type != .unknown, declared.allSatisfy({ $0.type == last.type }) {
+            guard case .states(let path) = last.type else { return nil }
+            // An extension that has a static one may write the host with another name.
+            let ownName = types.path(around: node)?.last
+            let hostName = declared.contains { $0.hostName == ownName } ? ownName : nil
+            return StateMachinePropertyInfo(
+                hostName: hostName ?? last.hostName,
+                stateType: path, isCertain: true, typeInferred: last.typeInferred
+            )
+        }
+        guard let hostName = types.shownName(around: node), let written = lastWrittenTypes[hostName]?[name],
+              let path = types.lastEnum(named: written.name) else { return nil }
+        return StateMachinePropertyInfo(
+            hostName: hostName, stateType: path, isCertain: false, typeInferred: written.isInferred
+        )
+    }
+
+    /// What the accessors of `property` name, and those of the computed properties that they name.
+    func accessedNames(of property: String, in host: DeclaredTypes.Path) -> AccessedNames? {
+        guard var result = ownAccessedNames(of: property, in: host) else { return nil }
+        var seen: Set<String> = [property]
+        var names = result.names
+        while let name = names.popFirst() {
+            guard seen.insert(name).inserted, let more = ownAccessedNames(of: name, in: host) else { continue }
+            result = result.union(more)
+            names.formUnion(more.names)
+        }
+        return result
+    }
+
+    private func ownAccessedNames(of property: String, in host: DeclaredTypes.Path) -> AccessedNames? {
+        // It can be computed in only one clause of an `#if`.
+        members[host]?[property]?.compactMap(\.accessedNames).reduce(nil) { $0?.union($1) ?? $1 }
+    }
+
+    /// The enum case that `expr` names, as a value of `property`: `.running`, or
     /// `Phase.running` if `Phase` is the property's enum and has that case.
-    func enumCase(from expr: ExprSyntax, for property: String, of type: String?) -> String? {
+    func enumCase(from expr: ExprSyntax, for property: String) -> String? {
         guard let memberAccess = expr.as(MemberAccessExprSyntax.self) else { return nil }
         let name = memberAccess.declName.baseName.memberReferenceName
         guard let base = memberAccess.base else { return name }
-        // `Job.Phase.running` and `Self.Phase.running` name the enum as well.
-        let enumName = base.as(MemberAccessExprSyntax.self)?.declName.baseName.memberReferenceName
-            ?? base.as(DeclReferenceExprSyntax.self)?.baseName.canonicalName
-        guard let type, let enumType = typeProperties[type]?[property]?.typeName, enumType == enumName,
-              simpleEnums[enumType]?.contains(name) == true else { return nil }
-        return name
+        guard let info = self.property(property, seenFrom: expr),
+              types.states(of: info.stateType)?.contains(name) == true else { return nil }
+        let names = base.writtenType?.names
+        if let path = names.flatMap({ types.meaning(of: $0, seenFrom: expr).path }), info.isCertain {
+            return path == info.stateType ? name : nil
+        }
+        // One that isn't found may start with the module or a value: `type(of: self).Phase.running`.
+        let ownName = base.as(MemberAccessExprSyntax.self)?.declName.baseName.memberReferenceName ?? names?.last
+        return ownName == info.stateType.last ? name : nil
     }
 }
