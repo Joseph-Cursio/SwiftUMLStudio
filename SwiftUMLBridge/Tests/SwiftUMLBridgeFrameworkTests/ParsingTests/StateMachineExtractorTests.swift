@@ -38,7 +38,7 @@ struct StateMachineExtractorTests {
         let source = """
         enum Flow { case idle, running, done }
         class Runner {
-            var state: Flow = .idle
+            var state: Flow
             func start() {
                 switch self.state {
                 case .idle: self.state = .running

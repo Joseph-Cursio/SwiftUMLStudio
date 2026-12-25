@@ -7,9 +7,14 @@ private struct StateMachineMember {
     let typeInferred: Bool
     /// What its accessors name, if it is computed.
     let accessedNames: AccessedNames?
+    /// What is written after its `=`.
+    let initialValue: ExprSyntax?
+    /// Whether the type has it, and not each value of the type.
+    let isStatic: Bool
 }
 
 struct StateMachinePropertyInfo {
+    let name: String
     /// The name to show for the type that has the property: its own, or if an extension declares the
     /// property, the one that is written with.
     let hostName: String
@@ -68,16 +73,19 @@ final class StateMachineDeclarations: SyntaxVisitor {
                 continue
             }
             let name = identifierPattern.identifier.canonicalName
-            if let annotation = binding.typeAnnotation {
-                lastWrittenTypes[hostName, default: [:]][name] = (annotation.type.canonicalDescription, false)
-            } else if let inferred = Self.inferTypeFromInitializer(binding.initializer?.value) {
-                lastWrittenTypes[hostName, default: [:]][name] = (inferred, true)
+            let isInferred = binding.typeAnnotation == nil
+            let typeName = binding.typeAnnotation?.type.canonicalDescription
+                ?? Self.inferTypeFromInitializer(binding.initializer?.value)
+            if let typeName {
+                lastWrittenTypes[hostName, default: [:]][name] = (typeName, isInferred)
             }
             if node.parent?.is(MemberBlockItemSyntax.self) == true {
                 members[host, default: [:]][name, default: []].append(StateMachineMember(
                     hostName: hostName, type: stateType(of: binding),
-                    typeInferred: binding.typeAnnotation == nil,
-                    accessedNames: binding.accessorBlock.flatMap { AccessedNames(in: $0) }
+                    typeInferred: isInferred,
+                    accessedNames: binding.accessorBlock.flatMap { AccessedNames(in: $0) },
+                    initialValue: binding.initializer?.value,
+                    isStatic: node.modifiers.contains { ["static", "class"].contains($0.name.text) }
                 ))
             } else if let member = Self.member(around: node) {
                 localNames[member, default: []].insert(name)
@@ -142,14 +150,14 @@ final class StateMachineDeclarations: SyntaxVisitor {
             let ownName = types.path(around: node)?.last
             let hostName = declared.contains { $0.hostName == ownName } ? ownName : nil
             return StateMachinePropertyInfo(
-                hostName: hostName ?? last.hostName,
+                name: name, hostName: hostName ?? last.hostName,
                 stateType: path, isCertain: true, typeInferred: last.typeInferred
             )
         }
         guard let hostName = types.shownName(around: node), let written = lastWrittenTypes[hostName]?[name],
               let path = types.lastEnum(named: written.name) else { return nil }
         return StateMachinePropertyInfo(
-            hostName: hostName, stateType: path, isCertain: false, typeInferred: written.isInferred
+            name: name, hostName: hostName, stateType: path, isCertain: false, typeInferred: written.isInferred
         )
     }
 
@@ -169,6 +177,60 @@ final class StateMachineDeclarations: SyntaxVisitor {
     private func ownAccessedNames(of property: String, in host: DeclaredTypes.Path) -> AccessedNames? {
         // It can be computed in only one clause of an `#if`.
         members[host]?[property]?.compactMap(\.accessedNames).reduce(nil) { $0?.union($1) ?? $1 }
+    }
+
+    /// The cases that the property of the type at `host` is declared with (#319). There can be several, as in
+    /// another clause of an `#if` it can start as another. Empty if none can be read, such as when an
+    /// initializer sets it.
+    ///
+    /// A computed property starts as the one that stores its value.
+    func initialCases(of info: StateMachinePropertyInfo, in host: DeclaredTypes.Path) -> [String] {
+        declaredCases(of: info.name, in: host, as: info, path: []) ?? []
+    }
+
+    /// The cases that `property`, which is `info` or stores its value, is declared with. Nil if its value is
+    /// only stored in those of `path`, the properties that lead here.
+    private func declaredCases(
+        of property: String,
+        in host: DeclaredTypes.Path,
+        as info: StateMachinePropertyInfo,
+        path: Set<String>
+    ) -> [String]? {
+        let declared = (members[host]?[property] ?? []).filter {
+            // `Phase?` is unknown too.
+            $0.type == .states(info.stateType) || $0.type == .unknown
+        }
+        guard !declared.isEmpty else { return [] }
+        // One that is static only has the same name.
+        let ofValues = declared.filter { !$0.isStatic }
+        let found = (ofValues.isEmpty ? declared : ofValues).compactMap { member -> [String]? in
+            if member.initialValue == nil, let accessedNames = member.accessedNames {
+                return storedCases(of: accessedNames, in: host, as: info, path: path.union([property]))
+            }
+            let name = member.initialValue.flatMap { enumCase(from: $0, for: info.name) }
+            return [name].compactMap(\.self).filter { types.states(of: info.stateType)?.contains($0) == true }
+        }
+        return found.isEmpty ? nil : found.flatMap(\.self).withoutRepeats()
+    }
+
+    /// The cases that the properties which store a computed one's value are declared with. Empty if that
+    /// isn't known: one can't be read, or they don't agree. Nil if there are only those of `path`.
+    private func storedCases(
+        of accessedNames: AccessedNames,
+        in host: DeclaredTypes.Path,
+        as info: StateMachinePropertyInfo,
+        path: Set<String>
+    ) -> [String]? {
+        // `_phase` is also the wrapper of `phase`.
+        let stores = Set(accessedNames.storing.compactMap { name in
+            [name, String(name.drop { "_$".contains($0) })].first { members[host]?[$0] != nil }
+        })
+        guard !stores.isEmpty else { return [] }
+        let found = stores.subtracting(path).sorted().compactMap {
+            declaredCases(of: $0, in: host, as: info, path: path)
+        }
+        guard let first = found.first else { return nil }
+        return found.allSatisfy { Set($0) == Set(first) } ? first : []
     }
 
     /// The enum case that `expr` names, as a value of `property`: `.running`, or

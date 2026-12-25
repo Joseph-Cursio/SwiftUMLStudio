@@ -608,8 +608,8 @@ Feature: A state machine is an enum property and the code that assigns it
         | running |         |       |
         | paused  |         |       |
 
-    # The start marker's arrow points at the first case.
-    Scenario: The first case is in the diagram even if no transition uses it
+    # The start marker's arrow points at it.
+    Scenario: The initial state is in the diagram even if no transition uses it
       Given the Swift source:
         """swift
         enum Phase { case idle, running, paused }
@@ -1211,7 +1211,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | .running == last ? .idle : next()      |
         | Phase.running == last ? .idle : next() |
 
-  Rule: The first case is the initial state, and a case named as an end can be a final one
+  Rule: The case the property is declared with is the initial state, and a case named as an end can be a final one
 
     Scenario Outline: A case called <name> that a transition reaches and none leaves is final
       Given the Swift source:
@@ -1288,15 +1288,41 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle  | error | fail    |
         | error | error | fail    |
 
-    # The diagram's start arrow points at idle, though every Job starts running.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/319
-    @undecided
-    Scenario: The first case is initial even when the property starts as another
+    Scenario Outline: A property declared as `<declaration>` starts as running
       Given the Swift source:
         """swift
         enum Phase { case idle, running }
         final class Job {
-            var phase: Phase = .running
+            <declaration>
+            func stop() {
+                switch phase {
+                case .running: phase = .idle
+                case .idle: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has <confidence> confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    |         |       |
+        | running | yes     |       |
+
+      Examples:
+        | declaration                      | confidence |
+        | var phase: Phase = .running      | high       |
+        | var phase: Phase = Phase.running | high       |
+        | var phase = Phase.running        | medium     |
+
+    # What an initializer sets, or a constant or function gives, isn't read. An enum's first case is mostly the one to
+    # start in.
+    Scenario Outline: The first case is initial when none can be read, as in `<declaration>`
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            <declaration>
+            init() { phase = .running }
             func stop() {
                 switch phase {
                 case .running: phase = .idle
@@ -1311,7 +1337,65 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | yes     |       |
         | running |         |       |
 
+      Examples:
+        | declaration                  |
+        | var phase: Phase             |
+        | var phase: Phase = .standard |
+        | var phase: Phase = saved()   |
+
+    # That is the one its getter reads and its setter assigns, so not target.
+    Scenario: A computed property starts as the one that stores its value
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            private var _phase: Phase = .running
+            private let target: Phase = .idle
+            var phase: Phase {
+                get { lock.withLock { isCancelled ? target : _phase } }
+                set { lock.withLock { _phase = newValue } }
+            }
+            func stop() {
+                switch phase {
+                case .running: phase = .idle
+                case .idle: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    |         |       |
+        | running | yes     |       |
+
   Rule: Cases and assignments inside #if are read in every clause
+
+    # The diagram has an arrow from the start marker to each.
+    Scenario: A property that starts as another case in another clause has an initial state for each
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, paused }
+        final class Job {
+            #if DEBUG
+            var phase: Phase = .paused
+            #else
+            var phase: Phase = .running
+            #endif
+            func stop() {
+                switch phase {
+                case .running, .paused: phase = .idle
+                case .idle: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    |         |       |
+        | running | yes     |       |
+        | paused  | yes     |       |
 
     Scenario: A case and an assignment in any clause count, and one in several clauses counts once
       Given the Swift source:

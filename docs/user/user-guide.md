@@ -740,7 +740,7 @@ Pass `--state HostType.EnumType` (or `-s`) to render that candidate:
 swiftumlbridge state Sources/ --state TrafficLight.Color
 ```
 
-The diagram's edges are the transitions found, and its nodes are the enum cases they go between, plus the first case, which the start marker points at unless the transitions themselves start there. Any other case is left out. That doesn't lower the confidence, but `--list` prints a note that names it.
+The diagram's edges are the transitions found, and its nodes are the enum cases they go between, plus the one the start marker points at. That is the case the property is declared with, as in `var phase: Phase = .running`, or the enum's first case if none can be read there, as when an `init` sets it or its value is `isNew ? .idle : .running`. If the property starts as different cases in different `#if` clauses or files, the marker points at each. A computed property starts as the one that stores its value. The marker points at none if the transitions themselves start there. Any other case is left out. That doesn't lower the confidence, but `--list` prints a note that names it.
 
 A transition whose starting state is unknown, such as an assignment outside a `switch` over the property or in its `default:`, is drawn from the start marker if no assignment to the same property in the same file has a known one. Otherwise it is left out, and `--list` prints a note that names it. A state that it may leave isn't drawn as final.
 

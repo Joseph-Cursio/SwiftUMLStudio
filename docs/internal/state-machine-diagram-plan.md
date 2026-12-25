@@ -40,7 +40,7 @@ New files in `SwiftUMLBridge/Sources/SwiftUMLBridgeFramework/Model/`:
   - `struct StateMachineModel { hostType, enumType, states, transitions }`
 - `StateMachineGenerator.swift` + `StateMachineGenerating` protocol alongside `DiagramGenerating`.
 
-Initial/final heuristics: first case becomes `[*] → case` initial; a case with no outgoing transitions but incoming edges is marked terminal only if its name matches `/done|finished|completed|terminated|error/i`.
+Initial/final heuristics: the case the property is declared with, or else the enum's first, becomes `[*] → case` initial (#319); a case with no outgoing transitions but incoming edges is marked terminal only if its name matches `/done|finished|completed|terminated|error/i`.
 
 ## 3. Emitters
 

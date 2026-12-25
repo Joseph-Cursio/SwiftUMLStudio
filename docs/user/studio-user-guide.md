@@ -623,7 +623,7 @@ The diagram starts at the entry method and flows through its body. Decision node
 
 ### State Machine Diagram
 
-Edges are the transitions found in the host type's functions; nodes are the cases of the detected enum that they go between. The start marker points at the first case, unless it isn't known which states the transitions start from; they are then drawn from the marker itself. Any other case that no transition uses is left out, and so is the first case when the marker doesn't point at it. A transition whose starting state is unknown is left out too, if other assignments to the same property in the same file have a known one. A banner above the preview names those cases and transitions, and says what the detection is missing if its confidence is medium or low.
+Edges are the transitions found in the host type's functions; nodes are the cases of the detected enum that they go between. The start marker points at the case the property is declared with, or at the enum's first case if none can be read there, unless it isn't known which states the transitions start from; they are then drawn from the marker itself. Any other case that no transition uses is left out, and so is the starting one when the marker doesn't point at it. A transition whose starting state is unknown is left out too, if other assignments to the same property in the same file have a known one. A banner above the preview names those cases and transitions, and says what the detection is missing if its confidence is medium or low.
 
 ### ER Diagram
 

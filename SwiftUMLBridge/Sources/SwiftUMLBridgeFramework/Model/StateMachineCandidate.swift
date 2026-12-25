@@ -16,6 +16,8 @@ struct StateMachineCandidate {
     /// The names of all the properties that share the state.
     var propertyNames: Set<String> = []
     let cases: [String]
+    /// The cases that the property is declared with. Empty if none can be read.
+    var initialCases: [String] = []
     let transitions: [StateTransition]
     /// Those that aren't in `transitions`, as the state they start from is unknown (#315).
     var omittedTransitions: [StateTransition] = []
@@ -128,6 +130,7 @@ struct StateMachineCandidate {
             propertyName: first.propertyName,
             propertyNames: first.propertyNames,
             cases: group.flatMap(\.cases).withoutRepeats(),
+            initialCases: group.flatMap(\.initialCases).withoutRepeats(),
             transitions: drawn,
             // A file where no transition has a known source draws them all.
             omittedTransitions: omitted.filter { !drawn.contains($0) },
@@ -170,12 +173,14 @@ struct StateMachineCandidate {
         let sources = Set(moves.map(\.from))
         // A transition left out may leave any state but the one it goes to.
         let omittedDestinations = Set(omittedTransitions.map(\.toState))
-        return cases.enumerated().map { index, caseName in
+        // An enum's first case is mostly the one to start in.
+        let initial = initialCases.isEmpty ? Array(cases.prefix(1)) : initialCases
+        return cases.map { caseName in
             let isFinal = Self.finalStateNames.contains(caseName.lowercased())
                 && !sources.contains(caseName)
                 && destinations.contains(caseName)
                 && omittedDestinations.isSubset(of: [caseName])
-            return StateMachineState(name: caseName, isInitial: index == 0, isFinal: isFinal)
+            return StateMachineState(name: caseName, isInitial: initial.contains(caseName), isFinal: isFinal)
         }
     }
 }
