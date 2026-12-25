@@ -142,7 +142,7 @@ extension DeclarationScope {
 
     /// Modules of Apple's SDKs and the toolchain that files import for themselves, not as a
     /// project's targets, whose names folders of a target often take.
-    private static let sdkModules: Set<String> = [
+    static let sdkModules: Set<String> = [
         "AppKit", "AVFoundation", "Cocoa", "Combine", "CoreData", "CoreFoundation", "CoreGraphics",
         "CoreLocation", "Darwin", "Dispatch", "Foundation", "FoundationEssentials", "Glibc", "MapKit",
         "Network", "Observation", "os", "OSLog", "StoreKit", "Swift", "SwiftData", "SwiftUI",

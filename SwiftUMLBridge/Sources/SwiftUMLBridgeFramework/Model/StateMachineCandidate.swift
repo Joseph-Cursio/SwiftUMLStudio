@@ -1,5 +1,5 @@
-/// The state machine of one property, as one file has it. What it is called depends on the others found
-/// with it: see `models(of:)`.
+/// The state machine of one property, as the file that declares its type has it, with those that extend the
+/// type. What it is called depends on the others found with it: see `models(of:)`.
 struct StateMachineCandidate {
     /// The type that has the property, by its own name: `Model`. If an extension declares the property,
     /// the name that is written with.

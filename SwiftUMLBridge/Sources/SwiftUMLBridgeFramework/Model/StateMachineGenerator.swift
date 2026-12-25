@@ -13,12 +13,7 @@ public struct StateMachineGenerator: StateMachineGenerating, Sendable {
     public func findCandidates(for paths: [String]) -> [StateMachineModel] {
         // A folder's files come in the order of the disk, which would show in the diagrams.
         let files = FileCollector().getFiles(for: paths).sorted { $0.path < $1.path }
-        let candidates = files.flatMap { file in
-            (try? String(contentsOf: file, encoding: .utf8)).map {
-                StateMachineExtractor.candidates(in: $0, file: file)
-            } ?? []
-        }
-        return StateMachineCandidate.models(of: candidates)
+        return StateMachineCandidate.models(of: StateMachineProject.candidates(in: files))
     }
 
     /// Generate a `StateScript` for a specific candidate.

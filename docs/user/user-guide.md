@@ -710,7 +710,9 @@ When all three are present, the candidate is reported as HIGH confidence. Partia
 - **Medium**: the property has no written type, so the enum is taken from its initial value, as in `var state = Light.red`.
 - **Low**: the tool can't tell which state any assignment starts from, usually because none is in a `switch` over the property. The diagram draws those transitions from `[*]`, the start marker.
 
-A candidate found in several files gets the lowest of their confidences.
+The three can be in different files, as when `Job+Phase.swift` has an extension with the enum. Of several types that a name can mean, one in the property's own file is taken first, even if the property's type has a nested one in another file, and otherwise the one in the nearest folder. What is `private` or `fileprivate`, or belongs to a module that the file doesn't import, isn't considered. If the function's file has a type of its own with the name of the enum that is meant, nothing is found. So pass the folder with all of the files, and not only the one with the functions.
+
+A type that is declared in several files, such as one for each platform, is still one candidate. It gets the lowest of their confidences.
 
 The exact rules are in [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature), as scenarios that run as tests.
 
@@ -742,7 +744,7 @@ swiftumlbridge state Sources/ --state TrafficLight.Color
 
 The diagram's edges are the transitions found, and its nodes are the enum cases they go between, plus the one the start marker points at. That is the case the property is declared with, as in `var phase: Phase = .running`, or the enum's first case if none can be read there, as when an `init` sets it or its value is `isNew ? .idle : .running`. If the property starts as different cases in different `#if` clauses or files, the marker points at each. A computed property starts as the one that stores its value. The marker points at none if the transitions themselves start there. Any other case is left out. That doesn't lower the confidence, but `--list` prints a note that names it.
 
-A transition whose starting state is unknown, such as an assignment outside a `switch` over the property or in its `default:`, is drawn from the start marker if no assignment to the same property in the same file has a known one. Otherwise it is left out, and `--list` prints a note that names it. A state that it may leave isn't drawn as final.
+A transition whose starting state is unknown, such as an assignment outside a `switch` over the property or in its `default:`, is drawn from the start marker if no assignment to the same property has a known one. Otherwise it is left out, and `--list` prints a note that names it. A state that it may leave isn't drawn as final.
 
 ### Format and Output
 
