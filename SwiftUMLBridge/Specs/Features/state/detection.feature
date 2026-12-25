@@ -526,8 +526,8 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate | confidence | note                                                                                    |
-        | Job.Phase | low        | No assignment to phase has a known source, usually because none is in a switch over it. |
+        | candidate | confidence | note                                                                                                                                                     |
+        | Job.Phase | low        | No assignment to phase has a known source, usually because none is in a switch over it. The diagram leaves out idle, as none of its transitions uses it. |
       And the candidate Job.Phase has low confidence
       And its transitions are:
         | from | to      | trigger |
@@ -577,18 +577,16 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate | confidence | note                                                                                    |
-        | Job.Phase | low        | No assignment to phase has a known source, usually because none is in a switch over it. |
+        | candidate | confidence | note                                                                                                                                                     |
+        | Job.Phase | low        | No assignment to phase has a known source, usually because none is in a switch over it. The diagram leaves out idle, as none of its transitions uses it. |
       And the candidate Job.Phase has low confidence
       And its transitions are:
         | from | to      | trigger |
         | *    | running | start   |
 
-    # The sample's README says a case without a switch arm lowers the confidence, and DetectionConfidence.low's comment
-    # says so of a case in no transition. Neither does. The diagram leaves the case out.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/314
-    @undecided
-    Scenario: A case in no transition doesn't lower the confidence
+    # A diagram is made of arrows, so a case that has none isn't in it. A note says so. In the low-confidence scenarios
+    # above, idle isn't either, as the arrows start at an unknown state.
+    Scenario: A case in no transition gets a note, and doesn't lower the confidence
       Given the Swift source:
         """swift
         enum Phase { case idle, running, paused }
@@ -602,12 +600,34 @@ Feature: A state machine is an enum property and the code that assigns it
             }
         }
         """
-      Then the candidate Job.Phase has high confidence
+      Then the candidates are:
+        | candidate | confidence | note                                                               |
+        | Job.Phase | high       | The diagram leaves out paused, as none of its transitions uses it. |
+      And the candidate Job.Phase has high confidence
       And its states are:
         | state   | initial | final |
         | idle    | yes     |       |
         | running |         |       |
         | paused  |         |       |
+
+    # The start marker's arrow points at the first case.
+    Scenario: The first case is in the diagram even if no transition uses it
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, paused }
+        final class Job {
+            var phase: Phase = .idle
+            func pause() {
+                switch phase {
+                case .running: phase = .paused
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note |
+        | Job.Phase | high       |      |
 
   Rule: A transition goes from the switch's case to the case assigned, and its trigger is the function
 
@@ -746,7 +766,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | failed | running | start   |
 
     # Once one assignment has a source, those without one are left out: here two of the three. The confidence is still
-    # high, there is no note, and done is final though reset leaves it.
+    # high, no note says that running is assigned, and done is final though reset leaves it.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/315
     @undecided
     Scenario: Assignments with no known source are left out when another has one
@@ -765,8 +785,8 @@ Feature: A state machine is an enum property and the code that assigns it
         }
         """
       Then the candidates are:
-        | candidate | confidence | note |
-        | Job.Phase | high       |      |
+        | candidate | confidence | note                                                                |
+        | Job.Phase | high       | The diagram leaves out running, as none of its transitions uses it. |
       And the candidate Job.Phase has high confidence
       And its states are:
         | state   | initial | final |

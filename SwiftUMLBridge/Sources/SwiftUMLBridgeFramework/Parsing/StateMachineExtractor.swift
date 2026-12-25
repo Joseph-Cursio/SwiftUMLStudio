@@ -1,11 +1,6 @@
 import Foundation
 import SwiftSyntax
 
-/// Walks a parsed Swift source file and extracts candidate state machines.
-///
-/// Heuristic (M1): an enum used as a state property on a host type (class/struct/actor)
-/// where transitions happen via `self.prop = .case` assignments inside `switch self.prop`
-/// branches. Enums with associated values on any case are rejected.
 private struct StateMachineClassifiedTransitions {
     let transitions: [StateTransition]
     let confidence: DetectionConfidence
@@ -22,6 +17,13 @@ private struct StateMachineObservedTransition {
     let sources: [PropertyState]
 }
 
+/// Walks a parsed Swift source file and extracts candidate state machines.
+///
+/// Heuristic (M1): an enum used as a state property on a host type (class/struct/actor), with
+/// `self.prop = .case` assignments in its functions. Each is a transition from the state that a
+/// `switch self.prop` shows the property is in just before: the branch's case, or the one assigned
+/// since. If none has such a state, all are from an unknown one and the candidate has low
+/// confidence. Enums with associated values on any case are rejected.
 final class StateMachineExtractor: PropertyStatesVisitor {
 
     private typealias PropertyInfo = StateMachinePropertyInfo

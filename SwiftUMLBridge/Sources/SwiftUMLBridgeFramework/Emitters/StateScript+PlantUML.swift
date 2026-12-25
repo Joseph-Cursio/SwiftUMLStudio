@@ -14,8 +14,7 @@ extension StateScript {
     static func transitionLines(model: StateMachineModel) -> [String] {
         var lines: [String] = []
 
-        let hasWildcardSource = model.transitions.contains { $0.from == "*" }
-        if !hasWildcardSource, let initial = model.states.first(where: \.isInitial) {
+        if let initial = model.markedInitialState {
             lines.append("[*] --> \(initial.name)")
         }
 

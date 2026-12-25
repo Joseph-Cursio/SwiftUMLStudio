@@ -34,8 +34,8 @@ public enum DetectionConfidence: String, Sendable, Hashable, Comparable {
     /// Shape is inferred — e.g., enum type deduced from the initializer
     /// (`@State var state = Tab.home`).
     case medium
-    /// Weakest signal — assignments without a switch, or only a subset of
-    /// cases participate in transitions.
+    /// Weakest signal — in one of the files, no assignment has a known
+    /// source, usually because none is in a switch over the property.
     case low
 
     public static func < (lhs: Self, rhs: Self) -> Bool {
@@ -54,11 +54,14 @@ public enum DetectionConfidence: String, Sendable, Hashable, Comparable {
 
 /// A candidate state machine detected in Swift source.
 ///
-/// It is of one property of a class/struct/actor that tracks its state with an enum, and
-/// transitions happen via `self.prop = .case` assignments inside `switch` branches.
+/// It is of one property of a class/struct/actor that tracks its state with an enum. Its
+/// transitions are the `self.prop = .case` assignments, from the state that a `switch` over the
+/// property shows it is in just before: the branch's case, or the one assigned since. If no
+/// assignment in a file has such a state, all of that file's are from an unknown one, written `*`.
 public struct StateMachineModel: Sendable, Hashable {
     public let hostType: String
     public let enumType: String
+    /// All the enum's cases. A diagram has only those that an arrow goes to or from.
     public let states: [StateMachineState]
     public let transitions: [StateTransition]
     public let confidence: DetectionConfidence
@@ -107,5 +110,31 @@ public struct StateMachineModel: Sendable, Hashable {
         self.identifier = identifier
         self.hostFullName = hostFullName
         self.otherNames = otherNames
+    }
+
+    /// The state that a diagram's start marker points at. Nil if transitions with an unknown source start
+    /// there instead.
+    var markedInitialState: StateMachineState? {
+        transitions.contains { $0.from == "*" } ? nil : states.first(where: \.isInitial)
+    }
+
+    /// The states that are in a diagram. It is made of arrows, so a case that has none isn't.
+    var drawnStates: [StateMachineState] {
+        let names = Set(transitions.flatMap { [$0.from, $0.toState] } + [markedInitialState?.name].compactMap(\.self))
+        return states.filter { $0.isFinal || names.contains($0.name) }
+    }
+
+    /// The machine with a note that names the cases a diagram leaves out, if there are any (#314).
+    func notingCasesNotDrawn() -> Self {
+        let drawn = Set(drawnStates)
+        let names = states.filter { !drawn.contains($0) }.map(\.name)
+        guard !names.isEmpty else { return self }
+        let note = "The diagram leaves out \(names.joined(separator: ", ")), "
+            + "as none of its transitions uses \(names.count == 1 ? "it" : "them")."
+        return Self(
+            hostType: hostType, enumType: enumType, states: states, transitions: transitions,
+            confidence: confidence, notes: notes + [note], identifier: identifier,
+            hostFullName: hostFullName, otherNames: otherNames
+        )
     }
 }
