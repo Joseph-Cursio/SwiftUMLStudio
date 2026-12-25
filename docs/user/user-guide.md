@@ -730,6 +730,8 @@ swiftumlbridge state Sources/ --list
 
 Each candidate prints as `HostType.EnumType` along with its confidence. If you run `swiftumlbridge state` without either `--list` or `--state`, it defaults to listing candidates — picking a specific machine is always explicit.
 
+A machine is called `HostType.EnumType` when no other has that name. When several do, each gets the types around its host (`LoginView.Model.State` and `PlayerView.Model.State`), and if they are still alike, its property (`Job.Phase.upload` and `Job.Phase.download`). `--state` takes a longer name too when a shorter one would do, and lists the choices if the name you give it could mean several machines. A name that `--list` prints always means that machine.
+
 ### Rendering a Specific State Machine
 
 Pass `--state HostType.EnumType` (or `-s`) to render that candidate:

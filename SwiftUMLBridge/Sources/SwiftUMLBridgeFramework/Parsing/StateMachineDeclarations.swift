@@ -5,6 +5,8 @@ private struct StateMachineMember {
     let hostName: String
     let type: DeclaredTypes.StateType
     let typeInferred: Bool
+    /// What its accessors name, if it is computed.
+    let accessedNames: AccessedNames?
 }
 
 struct StateMachinePropertyInfo {
@@ -74,7 +76,8 @@ final class StateMachineDeclarations: SyntaxVisitor {
             if node.parent?.is(MemberBlockItemSyntax.self) == true {
                 members[host, default: [:]][name, default: []].append(StateMachineMember(
                     hostName: hostName, type: stateType(of: binding),
-                    typeInferred: binding.typeAnnotation == nil
+                    typeInferred: binding.typeAnnotation == nil,
+                    accessedNames: binding.accessorBlock.flatMap { AccessedNames(in: $0) }
                 ))
             } else if let member = Self.member(around: node) {
                 localNames[member, default: []].insert(name)
@@ -148,6 +151,24 @@ final class StateMachineDeclarations: SyntaxVisitor {
         return StateMachinePropertyInfo(
             hostName: hostName, stateType: path, isCertain: false, typeInferred: written.isInferred
         )
+    }
+
+    /// What the accessors of `property` name, and those of the computed properties that they name.
+    func accessedNames(of property: String, in host: DeclaredTypes.Path) -> AccessedNames? {
+        guard var result = ownAccessedNames(of: property, in: host) else { return nil }
+        var seen: Set<String> = [property]
+        var names = result.names
+        while let name = names.popFirst() {
+            guard seen.insert(name).inserted, let more = ownAccessedNames(of: name, in: host) else { continue }
+            result = result.union(more)
+            names.formUnion(more.names)
+        }
+        return result
+    }
+
+    private func ownAccessedNames(of property: String, in host: DeclaredTypes.Path) -> AccessedNames? {
+        // It can be computed in only one clause of an `#if`.
+        members[host]?[property]?.compactMap(\.accessedNames).reduce(nil) { $0?.union($1) ?? $1 }
     }
 
     /// The enum case that `expr` names, as a value of `property`: `.running`, or

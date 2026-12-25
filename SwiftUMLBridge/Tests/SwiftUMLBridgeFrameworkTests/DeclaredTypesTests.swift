@@ -143,20 +143,15 @@ struct DeclaredTypesTests {
         #expect(machines("\(player)\n\(login)").isEmpty)
     }
 
-    /// Until they have a machine each (#313), the last one's states are shown, as they were.
-    @Test("types with one name and property are one machine with the last one's states")
-    func sameHosts() throws {
+    @Test("types with one name each have the enum in the type around them")
+    func outerTypes() {
         let source = """
-        struct Login { struct Model { enum State { case one, two }; \(Self.machine) } }
-        struct Player { struct Model {
-            enum State { case on, off }
-            var state: State = .on
-            func flip() { switch state { case .on: state = .off; case .off: state = .on } }
-        } }
+        enum Login { class Model { enum State { case one, two }; \(Self.machine) } }
+        enum Player {
+            class Model { enum State { case zero, two }; var state: State = .zero; func go() { state = .two } }
+        }
         """
-        #expect(machines(source) == ["Model.State: on, off"])
-        let model = try #require(StateMachineExtractor.extract(from: source).first)
-        #expect(model.confidence == .high && model.transitions.map(\.trigger) == ["flip", "flip"])
+        #expect(machines(source) == ["Login.Model.State: one, two", "Player.Model.State: zero, two"])
     }
 
     @Test("a static property in an extension leaves the type its name")
@@ -242,13 +237,5 @@ struct DeclaredTypesTests {
     ])
     func cycles(source: String) {
         #expect(machines(source).isEmpty)
-    }
-
-    @Test("two properties with one identifier come out in the order of the source")
-    func order() {
-        let properties = (0..<20).map { "var state\($0): State = .one; func run\($0)() { state\($0) = .two }" }
-        let source = "enum State { case one, two }; final class Job { \(properties.joined(separator: "; ")) }"
-        let triggers = StateMachineExtractor.extract(from: source).flatMap(\.transitions).map(\.trigger)
-        #expect(triggers == (0..<20).map { "run\($0)" })
     }
 }

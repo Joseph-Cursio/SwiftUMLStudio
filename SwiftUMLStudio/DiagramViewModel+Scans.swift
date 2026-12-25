@@ -80,10 +80,10 @@ extension DiagramViewModel {
             availableStateMachines = found
             let identifiers = found.map(\.identifier)
             if !identifiers.contains(stateIdentifier) {
-                // A diagram saved before names were read as Swift reads them may spell one with
-                // backticks it doesn't need, as in `` `Lamp`.Light ``, which is now listed `Lamp.Light`.
-                let listed = StateMachineGenerator.listedIdentifier(stateIdentifier)
-                stateIdentifier = identifiers.contains(listed) ? listed : identifiers.first ?? ""
+                // A saved diagram may spell its machine another way: with backticks it doesn't need, as
+                // in `` `Lamp`.Light ``, or as it was called next to fewer or more machines (#313).
+                let named = StateMachineGenerator.candidates(named: stateIdentifier, in: found)
+                stateIdentifier = named.first?.identifier ?? identifiers.first ?? ""
             }
         }
     }

@@ -90,7 +90,7 @@ Transition diagram showing discrete states and the triggers that move between th
   - `--list` (or omitting `--state`) prints candidate state machines with detection confidence and transition counts; detector notes are shown beneath each candidate.
   - `--state HostType.EnumType` renders the chosen machine as a state diagram.
 - **Studio mode:** State Machine (toolbar picker with candidate selector; low-confidence banner surfaces partial detections).
-- **Parser:** `StateMachineExtractor` detects `(hostType, enumType)` pairs and resolves transitions triggered by function names, classifying confidence as `high` (canonical: explicit enum annotation + switch-driven self-assign), `medium` (type inferred from initializer), or `low` (assignments outside a switch). Enums with associated values are rejected.
+- **Parser:** `StateMachineExtractor` detects properties of an enum type, each one machine of its host type, and resolves transitions triggered by function names, classifying confidence as `high` (canonical: explicit enum annotation + switch-driven self-assign), `medium` (type inferred from initializer), or `low` (assignments outside a switch). Enums with associated values are rejected.
 - **Emitters:** PlantUML (`@startuml` state diagram) and Mermaid (`stateDiagram-v2`). Initial/final pseudo-states use `[*]`.
 - **Status history:** the framework (extractor + model + emitters) has been shipped for some time; the `swiftumlbridge state` CLI subcommand landed on 2026-04-20 to close the loop. A companion fix switched the CLI executable to `@main`/`AsyncParsableCommand` so all subcommands (`classdiagram`, `sequence`, `deps`, `activity`, `state`) actually run from `swift run`.
 

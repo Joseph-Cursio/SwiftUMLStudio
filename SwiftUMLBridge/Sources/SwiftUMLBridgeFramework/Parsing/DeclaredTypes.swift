@@ -362,7 +362,7 @@ final class DeclaredTypes: SyntaxVisitor {
             if let path = paths[ancestor.id] { return path }
             guard let statements = ancestor.as(CodeBlockItemListSyntax.self), let parent = statements.parent,
                   !parent.is(SourceFileSyntax.self), !parent.is(IfConfigClauseSyntax.self) else { continue }
-            // No type is named so.
+            // No type is named so, and `hostFullName` leaves it out.
             let path = ["{\(statements.position.utf8Offset)}"]
             paths[ancestor.id] = path
             return path

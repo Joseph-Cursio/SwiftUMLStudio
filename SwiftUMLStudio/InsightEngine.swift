@@ -110,14 +110,26 @@ nonisolated enum InsightEngine {
 
         if !summary.stateMachines.isEmpty {
             let count = summary.stateMachines.count
-            let hostNames = summary.stateMachines.prefix(3).map(\.hostType).joined(separator: ", ")
-            let suffix = count > 3 ? " and \(count - 3) more" : ""
+            // A type can have several, one for each property (#313).
+            let hosts = hostNames(of: summary.stateMachines)
+            let hostNames = hosts.prefix(3).joined(separator: ", ")
+            let suffix = hosts.count > 3 ? " and \(hosts.count - 3) more" : ""
             insights.append(Insight(
                 icon: "arrow.triangle.2.circlepath",
                 title: "\(count) state machine\(count == 1 ? "" : "s") detected",
                 description: "\(hostNames)\(suffix) — diagram the lifecycle to see transitions.",
                 severity: .info
             ))
+        }
+    }
+
+    /// The types that have `machines`, each once, with the types around it if two share a name.
+    private static func hostNames(of machines: [StateMachineModel]) -> [String] {
+        let hosts = machines.reduce(into: [StateMachineModel]()) { hosts, machine in
+            if !hosts.contains(where: { $0.hostFullName == machine.hostFullName }) { hosts.append(machine) }
+        }
+        return hosts.map { host in
+            hosts.count { $0.hostType == host.hostType } > 1 ? host.hostFullName : host.hostType
         }
     }
 }

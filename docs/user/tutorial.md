@@ -712,7 +712,7 @@ cd /path/to/SwiftUMLStudio/SwiftUMLBridge
 swiftumlbridge state Sources/ --list
 ```
 
-Each candidate prints as `HostType.EnumType` along with a confidence level. High-confidence candidates have all three ingredients (enum, property, switch mutations); medium and low confidence indicate partial evidence.
+Each candidate prints as `HostType.EnumType` along with a confidence level; the name is longer when two machines would share it. High-confidence candidates have all three ingredients (enum, property, switch mutations); medium and low confidence indicate partial evidence.
 
 ### Step 20 — Render a Specific State Machine
 

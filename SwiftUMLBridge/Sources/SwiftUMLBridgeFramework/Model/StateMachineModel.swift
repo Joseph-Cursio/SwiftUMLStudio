@@ -54,9 +54,8 @@ public enum DetectionConfidence: String, Sendable, Hashable, Comparable {
 
 /// A candidate state machine detected in Swift source.
 ///
-/// Identifies a `(hostType, enumType)` pair where an enum is used to track
-/// state on a class/struct/actor and transitions happen via `self.prop = .case`
-/// assignments inside `switch` branches.
+/// It is of one property of a class/struct/actor that tracks its state with an enum, and
+/// transitions happen via `self.prop = .case` assignments inside `switch` branches.
 public struct StateMachineModel: Sendable, Hashable {
     public let hostType: String
     public let enumType: String
@@ -64,6 +63,14 @@ public struct StateMachineModel: Sendable, Hashable {
     public let transitions: [StateTransition]
     public let confidence: DetectionConfidence
     public let notes: [String]
+    /// The name for the picker and `--state`: `"HostType.EnumType"`. If several machines share that, it
+    /// has the types around the host too, and then the property: `"LoginView.Model.State"`,
+    /// `"Job.Phase.upload"` (#313).
+    public let identifier: String
+    /// `hostType` with the types around it: `"LoginView.Model"`.
+    public let hostFullName: String
+    /// What the machine would be called next to others. A name saved or typed in may be one of these.
+    let otherNames: Set<String>
 
     public init(
         hostType: String,
@@ -73,14 +80,32 @@ public struct StateMachineModel: Sendable, Hashable {
         confidence: DetectionConfidence = .high,
         notes: [String] = []
     ) {
+        self.init(
+            hostType: hostType, enumType: enumType, states: states, transitions: transitions,
+            confidence: confidence, notes: notes, identifier: "\(hostType).\(enumType)",
+            hostFullName: hostType, otherNames: []
+        )
+    }
+
+    init(
+        hostType: String,
+        enumType: String,
+        states: [StateMachineState],
+        transitions: [StateTransition],
+        confidence: DetectionConfidence,
+        notes: [String],
+        identifier: String,
+        hostFullName: String,
+        otherNames: Set<String>
+    ) {
         self.hostType = hostType
         self.enumType = enumType
         self.states = states
         self.transitions = transitions
         self.confidence = confidence
         self.notes = notes
+        self.identifier = identifier
+        self.hostFullName = hostFullName
+        self.otherNames = otherNames
     }
-
-    /// Display identifier for the picker: `"HostType.EnumType"`.
-    public var identifier: String { "\(hostType).\(enumType)" }
 }

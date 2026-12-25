@@ -13,6 +13,7 @@ private struct StateMachineClassifiedTransitions {
 }
 
 private struct StateMachineObservedTransition {
+    let host: DeclaredTypes.Path
     let property: StateMachinePropertyInfo
     let funcName: String
     let propertyName: String
@@ -74,7 +75,9 @@ final class StateMachineExtractor: PropertyStatesVisitor {
     // MARK: - Assignment detection
 
     override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
-        guard let funcName = funcStack.last else { return .visitChildren }
+        guard let host = declarations.types.path(around: node), let funcName = funcStack.last else {
+            return .visitChildren
+        }
         let elements = Array(node.elements)
         guard elements.count >= 3 else { return .visitChildren }
 
@@ -94,6 +97,7 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             let rhsCase = isWholeValue ? enumCase(from: rhs, for: propertyName) : nil
             if let rhsCase {
                 observedTransitions.append(ObservedTransition(
+                    host: host,
                     property: property,
                     funcName: funcName,
                     propertyName: propertyName,
@@ -112,29 +116,22 @@ final class StateMachineExtractor: PropertyStatesVisitor {
 
     // MARK: - Post-processing
 
-    /// Resolve observed data into `StateMachineModel` candidates.
-    private func buildCandidates() -> [StateMachineModel] {
-        // One for each property, in the order of the source, so that those with the same identifier
-        // come out in the same order each time.
-        var groups: [[ObservedTransition]] = []
-        var groupIndexes: [[String]: Int] = [:]
+    /// Resolve observed data into one candidate for each property, in the order of the source.
+    private func buildCandidates() -> [StateMachineCandidate] {
+        var properties: [[String]] = []
+        var transitions: [[String]: [ObservedTransition]] = [:]
         for transition in observedTransitions {
-            // Types with one name are still one here (#313).
-            let enumName = transition.property.stateType.last ?? ""
-            let property = [transition.property.hostName, enumName, transition.propertyName]
-            if let index = groupIndexes[property] {
-                groups[index].append(transition)
-            } else {
-                groupIndexes[property] = groups.count
-                groups.append([transition])
-            }
+            // An initializer's variable with the property's name can have another enum.
+            let property = transition.host + [transition.propertyName, transition.property.stateType.last ?? ""]
+            if transitions[property] == nil { properties.append(property) }
+            transitions[property, default: []].append(transition)
         }
-        return groups.compactMap(buildCandidate(from:)).sorted { $0.identifier < $1.identifier }
+        return properties.compactMap { transitions[$0].flatMap(buildCandidate(from:)) }
     }
 
     private typealias ClassifiedTransitions = StateMachineClassifiedTransitions
 
-    private func buildCandidate(from group: [ObservedTransition]) -> StateMachineModel? {
+    private func buildCandidate(from group: [ObservedTransition]) -> StateMachineCandidate? {
         guard let last = group.last(where: \.property.isCertain) ?? group.last,
               let cases = declarations.types.states(of: last.property.stateType) else { return nil }
         let propertyInfo = last.property
@@ -143,10 +140,15 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             group: group, propertyInfo: propertyInfo, propertyName: last.propertyName
         )
 
-        return StateMachineModel(
-            hostType: propertyInfo.hostName,
-            enumType: propertyInfo.stateType.last ?? "",
-            states: buildStates(cases: cases, transitions: classified.transitions),
+        return StateMachineCandidate(
+            hostName: propertyInfo.hostName,
+            // Without the bodies around the type, which have no name.
+            hostFullName: last.host.filter { !$0.hasPrefix("{") }.joined(separator: "."),
+            enumName: propertyInfo.stateType.last ?? "",
+            enumPath: propertyInfo.isCertain ? propertyInfo.stateType : nil,
+            propertyName: last.propertyName,
+            accessedNames: declarations.accessedNames(of: last.propertyName, in: last.host),
+            cases: cases,
             transitions: classified.transitions,
             confidence: classified.confidence,
             notes: classified.notes
@@ -186,27 +188,15 @@ final class StateMachineExtractor: PropertyStatesVisitor {
         )
     }
 
-    private static let finalStateNames: Set<String> = [
-        "done", "finished", "completed", "terminated", "error"
-    ]
-
-    private func buildStates(cases: [String], transitions: [StateTransition]) -> [StateMachineState] {
-        // A transition from a state to itself neither reaches it nor leaves it.
-        let moves = transitions.filter { $0.from != $0.toState }
-        let destinations = Set(moves.map(\.toState))
-        let sources = Set(moves.map(\.from))
-        return cases.enumerated().map { index, caseName in
-            let isFinal = Self.finalStateNames.contains(caseName.lowercased())
-                && !sources.contains(caseName)
-                && destinations.contains(caseName)
-            return StateMachineState(name: caseName, isInitial: index == 0, isFinal: isFinal)
-        }
-    }
-
     // MARK: - Static factory
 
+    /// The state machines of a project that has only `source`.
+    static func extract(from source: String) -> [StateMachineModel] {
+        StateMachineCandidate.models(of: candidates(in: source))
+    }
+
     /// Parse `source`, read from `file` when there is one, and extract all candidate state machines.
-    static func extract(from source: String, file: URL? = nil) -> [StateMachineModel] {
+    static func candidates(in source: String, file: URL? = nil) -> [StateMachineCandidate] {
         ParsingStack.run {
             let sourceFile = ParsingStack.parse(source, file: file)
             let extractor = StateMachineExtractor(declarations: StateMachineDeclarations(in: sourceFile))
