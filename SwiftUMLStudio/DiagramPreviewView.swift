@@ -22,7 +22,7 @@ struct DiagramPreviewView: View {
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
-    /// The banners above the diagram: low state-machine confidence, a layout fallback, and sources
+    /// The banners above the diagram: medium or low state-machine confidence, a layout fallback, and sources
     /// read with notices.
     @ViewBuilder private var banners: some View {
         if let model = lowConfidenceModel {

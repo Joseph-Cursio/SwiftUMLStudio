@@ -134,6 +134,12 @@ do not.
 
 ### Fixed — Bridge
 
+- **A state machine has a note that names the cases its diagram leaves out**
+  (#314). A case that no transition uses isn't drawn, unless it is the first
+  one with the start marker's arrow, and nothing said so. `--list` now prints
+  the note, and the Studio's banner for a medium- or low-confidence machine
+  has it. The confidence is unchanged; the docs no longer say that such a
+  case lowers it, or that every case is drawn.
 - **Each state machine has a diagram of its own** (#313). Two properties of
   one enum, or two types with one name in different types, were drawn as one
   machine, with the states of whichever came first. They are now listed

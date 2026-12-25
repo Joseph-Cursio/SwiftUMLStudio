@@ -183,7 +183,18 @@ struct StateMachineCandidateTests {
         let machines = try machines(in: [
             "A.swift": "enum Phase { case idle, done }" + job, "B.swift": "enum Phase { case done, idle }" + job,
         ])
-        #expect(machines.map(\.notes.count) == [1])
+        #expect(!machines.flatMap(\.notes).contains { $0.contains("different cases") })
+    }
+
+    @Test("a case that only one file has a transition for is in the diagram, so no note names it")
+    func casesNotDrawn() throws {
+        let states = "enum Phase { case idle, running, paused, failed }; "
+        let machines = try machines(in: [
+            "A.swift": states + "class Job { var one: Phase = .idle; func run() { one = .running } }",
+            "B.swift": states + "extension Job { var one: Phase { .idle }; func pause() { one = .paused } }",
+        ])
+        let note = "The diagram leaves out idle, failed, as none of its transitions uses them."
+        #expect(machines.map { $0.notes.filter { $0.contains("leaves out") } } == [[note]])
     }
 
     @Test("a name means the machine that is called so, or each that it could be the name of", arguments: [

@@ -740,7 +740,7 @@ Pass `--state HostType.EnumType` (or `-s`) to render that candidate:
 swiftumlbridge state Sources/ --state TrafficLight.Color
 ```
 
-The diagram's nodes are the enum cases; the edges are the transitions found in `switch`-based mutations of the host type's property.
+The diagram's edges are the transitions found, and its nodes are the enum cases they go between, plus the first case, which the start marker points at unless the transitions themselves start there. Any other case is left out. That doesn't lower the confidence, but `--list` prints a note that names it.
 
 ### Format and Output
 

@@ -495,7 +495,7 @@ State machine diagrams require a Pro subscription. The app auto-detects candidat
 5. Choose **PlantUML** or **Mermaid** in the format picker.
 6. Click **Generate**.
 
-When you select a low-confidence candidate, a banner appears above the preview warning that the detection is weak — treat the output as a starting point, not a finished model.
+When you select a medium- or low-confidence candidate, a banner above the preview says what the detection is missing — treat the output as a starting point, not a finished model.
 
 ---
 
@@ -623,7 +623,7 @@ The diagram starts at the entry method and flows through its body. Decision node
 
 ### State Machine Diagram
 
-Nodes are the cases of the detected enum; edges are transitions derived from `switch`-based mutations of the host type's property. The initial state (if one can be inferred) is marked. When the selected candidate is low-confidence, the preview is prefaced by a banner indicating the detection is weak.
+Edges are the transitions found in the host type's functions; nodes are the cases of the detected enum that they go between. The start marker points at the first case, unless it isn't known which states the transitions start from; they are then drawn from the marker itself. Any other case that no transition uses is left out, and so is the first case when the marker doesn't point at it. When the selected candidate has medium or low confidence, a banner above the preview says what the detection is missing, and names the cases left out.
 
 ### ER Diagram
 

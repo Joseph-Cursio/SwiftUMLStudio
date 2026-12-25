@@ -722,7 +722,7 @@ Pick a candidate from the list and pass it with `--state`:
 swiftumlbridge state Sources/ --state TrafficLight.Color
 ```
 
-planttext.com opens with the state machine diagram — nodes are the enum cases and edges are the transitions discovered in the `switch` mutations.
+planttext.com opens with the state machine diagram — edges are the transitions found and nodes are the enum cases they go between, plus the first case when the start marker points at it. `--list` prints a note that names any case left out.
 
 Mermaid output works the same way:
 

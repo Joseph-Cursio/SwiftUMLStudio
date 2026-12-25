@@ -141,7 +141,7 @@ struct StateMachineCandidate {
             identifier: identifier,
             hostFullName: hostFullName,
             otherNames: Set(names + propertyNames.flatMap { ["\(shortName).\($0)", "\(fullName).\($0)"] })
-        )
+        ).notingCasesNotDrawn()
     }
 
     private static let finalStateNames: Set<String> = [

@@ -23,7 +23,7 @@ Three nodes (`red`, `yellow`, `green`) and three transition edges — `red → g
 
 ## Try next
 
-- Add a case to the enum but don't add a matching switch arm — re-running `--list` should downgrade the confidence.
+- Add a case to the enum but don't add a matching switch arm — the confidence stays HIGH, and `--list` prints a note that the diagram leaves the case out.
 - Add a guard like `case .red where someCondition` — the transition picks up a `[someCondition]` label on the edge.
 
 See the [state-machine chapter of the User Guide](../../user/user-guide.md#generating-state-machine-diagrams) for the detection rules.

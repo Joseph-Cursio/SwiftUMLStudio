@@ -75,8 +75,8 @@ each diagram needs:
   to discover candidate entry points.
 - ``ActivityDiagramGenerator`` — control flow (loops, `switch`, `do`/`catch`,
   `await`) for a single method.
-- ``StateMachineGenerator`` — enum-driven state machines and their `switch`-based
-  transitions.
+- ``StateMachineGenerator`` — enum-driven state machines and the transitions
+  between their cases.
 - ``ERDiagramGenerator`` — SwiftData, Core Data, GRDB, and SQLite.swift schemas
   with relationship cardinality.
 - ``DependencyGraphGenerator`` — module- or type-level dependency graphs. See its

@@ -19,7 +19,7 @@ The files are read at the first of these steps, by `StateMachineGenerator().find
 
 | Phrase | Means | Step definition |
 |---|---|---|
-| `Then the candidates are:` and a table of `candidate`, `confidence` and, if wanted, `note` | Every candidate, sorted by name as `--list` prints them. **note** is the reason `--list` prints under a candidate whose confidence isn't high; empty when there is none. | `identifier`, `confidence` and `notes` of each candidate. |
+| `Then the candidates are:` and a table of `candidate`, `confidence` and, if wanted, `note` | Every candidate, sorted by name as `--list` prints them. **note** is what `--list` prints under the candidate: why its confidence isn't high, that its enum has different cases in different places, or which cases its diagram leaves out. Several are joined with a space; empty when there is none. | `identifier`, `confidence` and `notes` of each candidate. |
 | `Then there are no candidates` | Nothing was found. | The list is empty. |
 | `Then the candidate {word} has {word} confidence` | There is one candidate called that, with `high`, `medium` or `low` confidence. It is the one `its` means in the steps after. | `confidence` of the candidate with that `identifier`. |
 | `Then its states are:` and a table of `state`, `initial` and `final` | Every state, in the order of the enum's cases. **initial** and **final** are `yes` or empty. | `states`. |

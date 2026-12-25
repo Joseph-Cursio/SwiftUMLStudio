@@ -84,12 +84,12 @@ Flowchart-style diagram showing control flow: actions, decisions, forks/joins, a
 
 ### State machine diagram — **SHIPPED (2026-04-20)**
 
-Transition diagram showing discrete states and the triggers that move between them. In Swift this maps onto an enum-typed property on a host type (class/struct/actor) where transitions are expressed as `self.prop = .case` assignments inside `switch` branches.
+Transition diagram showing discrete states and the triggers that move between them. In Swift this maps onto an enum-typed property on a host type (class/struct/actor) where transitions are expressed as `self.prop = .case` assignments, usually inside `switch` branches.
 
 - **Command:** `swiftumlbridge state [<paths>] [--list] [--state HostType.EnumType] [--format plantuml|mermaid]`
   - `--list` (or omitting `--state`) prints candidate state machines with detection confidence and transition counts; detector notes are shown beneath each candidate.
   - `--state HostType.EnumType` renders the chosen machine as a state diagram.
-- **Studio mode:** State Machine (toolbar picker with candidate selector; low-confidence banner surfaces partial detections).
+- **Studio mode:** State Machine (toolbar picker with candidate selector; a banner for medium and low confidence surfaces partial detections).
 - **Parser:** `StateMachineExtractor` detects properties of an enum type, each one machine of its host type, and resolves transitions triggered by function names, classifying confidence as `high` (canonical: explicit enum annotation + switch-driven self-assign), `medium` (type inferred from initializer), or `low` (assignments outside a switch). Enums with associated values are rejected.
 - **Emitters:** PlantUML (`@startuml` state diagram) and Mermaid (`stateDiagram-v2`). Initial/final pseudo-states use `[*]`.
 - **Status history:** the framework (extractor + model + emitters) has been shipped for some time; the `swiftumlbridge state` CLI subcommand landed on 2026-04-20 to close the loop. A companion fix switched the CLI executable to `@main`/`AsyncParsableCommand` so all subcommands (`classdiagram`, `sequence`, `deps`, `activity`, `state`) actually run from `swift run`.
