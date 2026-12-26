@@ -148,6 +148,15 @@ do not.
 
 ### Fixed — Bridge
 
+- **An ER diagram has the SwiftData properties whose type isn't written**
+  (#340). `var pages = 0`, `var tags = [String]()` and
+  `var code = Catalog.Code()` were left out without a word, and with
+  `@Relationship` so was the relationship. The initial value now tells the
+  type: a literal, a call to a type's name, `as`, simple arithmetic, a case of
+  an enum in the same file, or a constant such as `Date.now`. If it doesn't,
+  as with `makeCode()`, the property is drawn as `Any`. A model inside a class or
+  another model is drawn too. `URL(string:)` and a few more initializers now
+  give an optional, and `Set([1])` a `Set<Int>`, not a `Set`.
 - **State machines are found across files** (#320). The enum, the property and
   the functions that assign it had to be in one file, so an enum in
   `Phase.swift` or an extension in `Job+Start.swift` gave no candidate, or one

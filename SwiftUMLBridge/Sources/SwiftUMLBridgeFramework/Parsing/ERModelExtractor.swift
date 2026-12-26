@@ -7,7 +7,8 @@ import SwiftSyntax
 /// we hold the raw info and defer classification to `buildModel()`.
 private struct ERCandidateProperty {
     let name: String
-    let rawType: String
+    /// `nil` if the source doesn't tell it.
+    let rawType: String?
     let isExplicitRelationship: Bool
     let inverseProperty: String?
     let isUnique: Bool
@@ -29,6 +30,8 @@ private struct ERRelationshipAttributeInfo {
 ///   `class` property, or a computed one, is skipped (#140).
 /// * A `@Transient` property is never a relationship or a key, whatever its type or its other
 ///   attributes, since SwiftData stores nothing for it. It is drawn as a transient column (#140).
+/// * The type of a property that has no written one is told from its initial value. If that doesn't tell
+///   it, the property is drawn as `Any`, not left out (#340).
 /// * Members and attributes inside `#if` are read in every clause. A property declared in more
 ///   than one clause is one property, and the first clause's declaration wins (#135).
 /// * A property becomes a relationship if either (a) it carries an explicit
@@ -48,65 +51,57 @@ final class ERModelExtractor: SyntaxVisitor {
 
     private var entities: [(name: String, properties: [ERCandidateProperty])] = []
 
-    // MARK: - Walk state
+    private let initialValueType: InitialValueType
 
-    private var currentEntityProperties: [ERCandidateProperty] = []
-    private var currentEntityName: String?
+    private init(in file: SourceFileSyntax) {
+        initialValueType = InitialValueType(types: DeclaredTypes(in: file))
+        super.init(viewMode: .sourceAccurate)
+    }
 
     // MARK: - Type declarations
 
     override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind {
-        guard Self.hasModelAttribute(node.attributes) else { return .skipChildren }
-        currentEntityName = node.name.canonicalName
-        currentEntityProperties = []
+        // A class can have models inside it, whether it is one or not (#340).
+        guard Self.hasModelAttribute(node.attributes) else { return .visitChildren }
+        var properties: [ERCandidateProperty] = []
         for decl in node.memberBlock.members.declarationsInEveryClause {
-            if let varDecl = decl.as(VariableDeclSyntax.self) {
-                collectProperty(from: varDecl)
+            guard let varDecl = decl.as(VariableDeclSyntax.self) else { continue }
+            for property in self.properties(of: varDecl) {
+                guard let known = properties.firstIndex(where: { $0.name == property.name }) else {
+                    properties.append(property)
+                    continue
+                }
+                // Another clause of an `#if` can tell the type that the first one doesn't.
+                if properties[known].rawType == nil { properties[known] = property }
             }
         }
-        if let name = currentEntityName {
-            entities.append((name: name, properties: currentEntityProperties))
-        }
-        currentEntityName = nil
-        currentEntityProperties = []
-        return .skipChildren
+        entities.append((name: node.name.canonicalName, properties: properties))
+        return .visitChildren
     }
 
     // MARK: - Property collection
 
-    private func collectProperty(from varDecl: VariableDeclSyntax) {
+    private func properties(of varDecl: VariableDeclSyntax) -> [ERCandidateProperty] {
         guard !varDecl.modifiers.contains(where: {
             $0.name.tokenKind == .keyword(.static) || $0.name.tokenKind == .keyword(.class)
-        }) else { return }
+        }) else { return [] }
         let relInfo = Self.parseRelationshipAttribute(varDecl.attributes)
         let isUnique = Self.hasUniqueOption(varDecl.attributes)
         let isTransient = Self.hasAttribute(varDecl.attributes, named: "Transient")
 
-        for binding in varDecl.bindings {
-            guard let identifierPattern = binding.pattern.as(IdentifierPatternSyntax.self) else {
-                continue
+        return varDecl.bindings.compactMap { binding in
+            guard let pattern = binding.pattern.as(IdentifierPatternSyntax.self), Self.isStored(binding) else {
+                return nil
             }
-            guard Self.isStored(binding) else { continue }
-            let propertyName = identifierPattern.identifier.canonicalName
-            guard !currentEntityProperties.contains(where: { $0.name == propertyName }) else { continue }
-
-            let rawType: String
-            if let annotation = binding.typeAnnotation {
-                rawType = annotation.type.canonicalDescription
-            } else if let inferred = Self.inferTypeFromInitializer(binding.initializer?.value) {
-                rawType = inferred
-            } else {
-                continue
-            }
-
-            currentEntityProperties.append(ERCandidateProperty(
-                name: propertyName,
-                rawType: rawType,
+            return ERCandidateProperty(
+                name: pattern.identifier.canonicalName,
+                rawType: binding.typeAnnotation?.type.canonicalDescription
+                    ?? (binding.initializer?.value).flatMap(initialValueType.name(of:)),
                 isExplicitRelationship: relInfo != nil,
                 inverseProperty: relInfo?.inverseProperty,
                 isUnique: isUnique,
                 isTransient: isTransient
-            ))
+            )
         }
     }
 
@@ -207,18 +202,6 @@ final class ERModelExtractor: SyntaxVisitor {
         return syntax.children(viewMode: .sourceAccurate).lazy.compactMap(firstKeyPath(in:)).first
     }
 
-    /// Best-effort type inference from an initializer expression (e.g.
-    /// `= UUID()` → `"UUID"`, `= [] as [Book]` is too rare to matter).
-    private static func inferTypeFromInitializer(_ expr: ExprSyntax?) -> String? {
-        guard let expr else { return nil }
-        if let call = expr.as(FunctionCallExprSyntax.self),
-           let callee = call.calledExpression.as(DeclReferenceExprSyntax.self) {
-            let name = callee.baseName.canonicalName
-            if name.first?.isUppercase == true { return name }
-        }
-        return nil
-    }
-
     // MARK: - Post-walk construction
 
     /// Resolve the collected raw data into an `ERModel`.
@@ -232,11 +215,13 @@ final class ERModelExtractor: SyntaxVisitor {
         for (entityName, properties) in entities {
             var attributes: [ERAttribute] = []
             for property in properties {
-                let (targetType, cardinality) = Self.unwrapRelationshipType(property.rawType)
-
-                if property.isTransient {
+                guard !property.isTransient, let rawType = property.rawType else {
                     attributes.append(Self.attribute(from: property))
-                } else if property.isExplicitRelationship {
+                    continue
+                }
+                let (targetType, cardinality) = Self.unwrapRelationshipType(rawType)
+
+                if property.isExplicitRelationship {
                     explicit.append(Self.relationship(
                         from: entityName, toEntity: targetType,
                         toCardinality: cardinality, property: property
@@ -258,10 +243,10 @@ final class ERModelExtractor: SyntaxVisitor {
     }
 
     private static func attribute(from property: ERCandidateProperty) -> ERAttribute {
-        let isOptional = property.rawType.hasSuffix("?")
-        let trimmedType = isOptional
-            ? String(property.rawType.dropLast())
-            : property.rawType
+        // A GRDB column with no written type is `Any` too.
+        let rawType = property.rawType ?? "Any"
+        let isOptional = rawType.hasSuffix("?")
+        let trimmedType = isOptional ? String(rawType.dropLast()) : rawType
         // Nothing is stored for a @Transient property, so no option or name makes it a key.
         let isUnique = property.isUnique && !property.isTransient
         let isPrimaryKey = !property.isTransient && (isUnique || property.name == "id")
@@ -365,7 +350,7 @@ final class ERModelExtractor: SyntaxVisitor {
     static func extract(from source: String, file: URL? = nil) -> ERModel {
         ParsingStack.run {
             let sourceFile = ParsingStack.parse(source, file: file)
-            let extractor = ERModelExtractor(viewMode: .sourceAccurate)
+            let extractor = ERModelExtractor(in: sourceFile)
             extractor.walk(sourceFile)
             return extractor.buildModel()
         }

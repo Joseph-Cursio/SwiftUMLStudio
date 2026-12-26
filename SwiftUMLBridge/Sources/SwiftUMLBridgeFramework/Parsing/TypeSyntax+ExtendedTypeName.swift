@@ -181,7 +181,7 @@ extension ExprSyntax {
     }
 }
 
-private extension TupleTypeSyntax {
+extension TupleTypeSyntax {
     /// The type inside `(T)`, which is `T` itself; `nil` for a real tuple, which no extension
     /// can extend and no type can inherit from.
     var parenthesizedType: TypeSyntax? {

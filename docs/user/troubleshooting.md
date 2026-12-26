@@ -302,7 +302,7 @@ Use the direct download build, or generate package-scoped diagrams with the CLI'
 
 ### Properties show without a type
 
-A stored property with no written type, such as `let items = [Item]()`, shows with no type unless its type is inferred, which takes typechecking the file against the macOS SDK. Only the CLI's `classdiagram --sdk "$(xcrun --show-sdk-path -sdk macosx)"` does that (see [User Guide → Using an SDK Path](user-guide.md#using-an-sdk-path)). Studio does not, in either build. Explicit type annotations are unaffected, so annotating the declaration is the in-app fix.
+In a class diagram, a stored property with no written type, such as `let items = [Item]()`, shows with no type unless its type is inferred, which takes typechecking the file against the macOS SDK. Only the CLI's `classdiagram --sdk "$(xcrun --show-sdk-path -sdk macosx)"` does that (see [User Guide → Using an SDK Path](user-guide.md#using-an-sdk-path)). Studio does not, in either build. Explicit type annotations are unaffected, so annotating the declaration is the in-app fix.
 
 With `--sdk`, a property whose type is declared in another file still shows with no type, as each file is typechecked alone.
 

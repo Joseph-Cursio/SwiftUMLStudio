@@ -10,8 +10,8 @@ Feature: An ER diagram draws SwiftData models, their attributes and their relati
     Book }o--|| Author : author        a book has one author
     Book }o--o| Author : editor        a book has an editor or none
 
-  The source isn't compiled, so what a property's type is goes by its name. The command also reads Core Data, GRDB and
-  SQLite.swift, which this file doesn't cover.
+  The source isn't compiled, so what a property's type is goes by its name or its initial value. The command also reads
+  Core Data, GRDB and SQLite.swift, which this file doesn't cover.
 
   Rule: A class with @Model is an entity
 
@@ -107,9 +107,6 @@ Feature: An ER diagram draws SwiftData models, their attributes and their relati
         | BusinessTrip | budget    | Double |
       And the ER diagram has no relationships
 
-    # Today a class is read only for its own attributes, so a model inside any class is left out.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/340
-    @wip
     Scenario: A model can be inside a class
       Given the Swift source:
         """swift
@@ -193,9 +190,6 @@ Feature: An ER diagram draws SwiftData models, their attributes and their relati
         | Book   | code      | UUID |
         | Book   | added     | Date |
 
-    # Today a property is left out, without a warning, if its type is neither written nor called by a plain name.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/340
-    @wip
     Scenario: The type can be told from a literal
       Given the Swift source:
         """swift
@@ -213,9 +207,6 @@ Feature: An ER diagram draws SwiftData models, their attributes and their relati
         | Book   | price     | Double |
         | Book   | isRead    | Bool   |
 
-    # Today both are left out, and so is any whose type has a dot, as in Catalog.Code().
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/340
-    @wip
     Scenario: The type can be told from a call to an array type
       Given the Swift source:
         """swift
@@ -236,20 +227,47 @@ Feature: An ER diagram draws SwiftData models, their attributes and their relati
         Author ||--o{ Book : books
         """
 
-    # Today only the last one, which the type is written at, is there.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/340
-    @wip
-    Scenario: Several properties that share a type
+    Scenario: The type can be told from other values
+      Given the Swift source:
+        """swift
+        enum Genre {
+            case fiction, other(String)
+        }
+        @Model final class Book {
+            var genre = Genre.fiction
+            var added = Date.now
+            var tags = ["new", "signed"]
+            var loan = 14 * 24 * 60
+            var isbn = Catalog.Code()
+            var shelves = Set<Int>()
+            var rating = 5 as Double
+            var site = URL(string: "https://swift.org")
+        }
+        """
+      Then the entities are:
+        | entity | attribute | type         |
+        | Book   | genre     | Genre        |
+        | Book   | added     | Date         |
+        | Book   | tags      | [String]     |
+        | Book   | loan      | Int          |
+        | Book   | isbn      | Catalog.Code |
+        | Book   | shelves   | Set<Int>     |
+        | Book   | rating    | Double       |
+        | Book   | site      | URL?         |
+
+    # Only the compiler knows what makeCode() returns, and Defaults.title need not be a Defaults.
+    Scenario: A type that the source doesn't tell is Any
       Given the Swift source:
         """swift
         @Model final class Book {
-            var width, height: Int
+            var code = makeCode()
+            var title = Defaults.title
         }
         """
       Then the entities are:
         | entity | attribute | type |
-        | Book   | width     | Int  |
-        | Book   | height    | Int  |
+        | Book   | code      | Any  |
+        | Book   | title     | Any  |
 
     Scenario: Each clause of an #if counts, and the first one's declaration is used
       Given the Swift source:
