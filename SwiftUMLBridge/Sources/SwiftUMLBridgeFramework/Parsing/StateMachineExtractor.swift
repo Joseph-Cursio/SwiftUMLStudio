@@ -1,24 +1,23 @@
 import Foundation
 import SwiftSyntax
 
-private struct StateMachineClassifiedTransitions {
-    let transitions: [StateTransition]
-    /// Those left out, as their source is unknown and that of others isn't.
-    var omitted: [StateTransition] = []
-    let confidence: DetectionConfidence
-    let notes: [String]
+/// A property that a function of a type assigns, but that the function's file doesn't tell all of.
+struct StateMachineOpenProperty: Equatable {
+    /// The type that has it, as the file writes it.
+    let host: DeclaredTypes.Path
+    let name: String
+    /// Whether its enum is certain, and only what stores its value isn't told.
+    var isCertain = false
+    /// Whether the file has an enum that may be its own, going by the name.
+    var isGuessed = false
 }
 
-private struct StateMachineObservedTransition {
-    /// The assignment. One in a loop can be observed twice, with other sources the second time.
-    let assignment: SyntaxIdentifier
+private struct ObservedTransition {
     let host: DeclaredTypes.Path
     let property: StateMachinePropertyInfo
-    let funcName: String
-    let propertyName: String
-    let rhsCaseName: String
-    /// The enum cases the property can be in just before. Empty if they are unknown.
-    let sources: [PropertyState]
+    /// One in a loop can be observed twice, with other sources the second time.
+    let identifier: SyntaxIdentifier
+    let assignment: StateMachineAssignments.Assignment
 }
 
 /// Walks a parsed Swift source file and extracts candidate state machines.
@@ -26,13 +25,9 @@ private struct StateMachineObservedTransition {
 /// Heuristic (M1): an enum used as a state property on a host type (class/struct/actor), with
 /// `self.prop = .case` assignments in its functions. Each is a transition from the state that a
 /// `switch self.prop` shows the property is in just before: the branch's case, or the one assigned
-/// since. One with no such state is left out, and a note says so. If none has one, all are from an
-/// unknown state and the candidate has low confidence. Enums with associated values on any case are
-/// rejected.
+/// since. What becomes of one with no such state is up to `StateMachineAssignments`. Enums with
+/// associated values on any case are rejected.
 final class StateMachineExtractor: PropertyStatesVisitor {
-
-    private typealias PropertyInfo = StateMachinePropertyInfo
-    private typealias ObservedTransition = StateMachineObservedTransition
 
     // MARK: - Collected data
 
@@ -40,6 +35,9 @@ final class StateMachineExtractor: PropertyStatesVisitor {
 
     /// Records raw transitions observed during the walk.
     private var observedTransitions: [ObservedTransition] = []
+
+    /// The properties that are given what looks like a case, and that another file may tell more of (#320).
+    private var openProperties: [StateMachineOpenProperty] = []
 
     // MARK: - Walk state
 
@@ -95,22 +93,25 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             let lhs = elements[index - 1]
             let rhs = elements[index + 1]
             let target = lhs.assignmentTarget
-            guard let propertyName = target.ownPropertyName,
-                  let property = declarations.property(propertyName, seenFrom: node),
-                  !isUnrelatedLocal(target) else { continue }
+            guard let propertyName = target.ownPropertyName else { continue }
+            guard let property = declarations.property(propertyName, seenFrom: node) else {
+                leaveOpen(propertyName, in: host, assigned: elements[(index + 1)...], as: nil)
+                continue
+            }
+            guard !isUnrelatedLocal(target) else { continue }
+            leaveOpen(propertyName, in: host, assigned: elements[(index + 1)...], as: property)
             let sources = states.sources(of: propertyName)
             // In `phase = .done == last ? .idle : .running`, the case is only part of the value.
             let isWholeValue = index + 2 == elements.count
             let rhsCase = isWholeValue ? enumCase(from: rhs, for: propertyName) : nil
             if let rhsCase {
                 observedTransitions.append(ObservedTransition(
-                    assignment: rhs.id,
                     host: host,
                     property: property,
-                    funcName: funcName,
-                    propertyName: propertyName,
-                    rhsCaseName: rhsCase,
-                    sources: sources ?? []
+                    identifier: rhs.id,
+                    assignment: StateMachineAssignments.Assignment(
+                        toState: rhsCase, trigger: funcName, sources: sources ?? []
+                    )
                 ))
             }
             // Only a switch over the property makes its state known. Without one, or in `default:`,
@@ -122,86 +123,52 @@ final class StateMachineExtractor: PropertyStatesVisitor {
         return .skipChildren
     }
 
+    /// Remembers a property if its enum isn't certain, another file may tell it and `value` looks like a case.
+    /// `known` is what this file tells of it.
+    private func leaveOpen(
+        _ property: String,
+        in host: DeclaredTypes.Path,
+        assigned value: ArraySlice<ExprSyntax>,
+        as known: StateMachinePropertyInfo?
+    ) {
+        guard known?.isCertain != true, value.count == 1, value.first?.is(MemberAccessExprSyntax.self) == true,
+              declarations.isOpen(property, in: host) else { return }
+        let open = StateMachineOpenProperty(host: host, name: property, isGuessed: known != nil)
+        if !openProperties.contains(open) { openProperties.append(open) }
+    }
+
     // MARK: - Post-processing
 
-    /// Resolve observed data into one candidate for each property, in the order of the source.
-    private func buildCandidates() -> [StateMachineCandidate] {
+    /// The assignments to each property, in the order of the source.
+    private func assignmentsByProperty() -> [StateMachineAssignments] {
         var properties: [[String]] = []
-        var transitions: [[String]: [ObservedTransition]] = [:]
+        var observed: [[String]: [ObservedTransition]] = [:]
         for transition in observedTransitions {
             // An initializer's variable with the property's name can have another enum.
-            let property = transition.host + [transition.propertyName, transition.property.stateType.last ?? ""]
-            if transitions[property] == nil { properties.append(property) }
-            transitions[property, default: []].append(transition)
+            let property = transition.host + [transition.property.name, transition.property.stateType.last ?? ""]
+            if observed[property] == nil { properties.append(property) }
+            observed[property, default: []].append(transition)
         }
-        return properties.compactMap { transitions[$0].flatMap(buildCandidate(from:)) }
-    }
-
-    private typealias ClassifiedTransitions = StateMachineClassifiedTransitions
-
-    private func buildCandidate(from group: [ObservedTransition]) -> StateMachineCandidate? {
-        guard let last = group.last(where: \.property.isCertain) ?? group.last,
-              let cases = declarations.types.states(of: last.property.stateType) else { return nil }
-        let propertyInfo = last.property
-
-        let classified = classifyTransitions(
-            group: group, propertyInfo: propertyInfo, propertyName: last.propertyName
-        )
-
-        return StateMachineCandidate(
-            hostName: propertyInfo.hostName,
-            // Without the bodies around the type, which have no name.
-            hostFullName: last.host.filter { !$0.hasPrefix("{") }.joined(separator: "."),
-            enumName: propertyInfo.stateType.last ?? "",
-            enumPath: propertyInfo.isCertain ? propertyInfo.stateType : nil,
-            propertyName: last.propertyName,
-            accessedNames: declarations.accessedNames(of: last.propertyName, in: last.host),
-            cases: cases,
-            initialCases: declarations.initialCases(of: propertyInfo, in: last.host),
-            transitions: classified.transitions,
-            omittedTransitions: classified.omitted,
-            confidence: classified.confidence,
-            notes: classified.notes
-        )
-    }
-
-    private func classifyTransitions(
-        group: [ObservedTransition],
-        propertyInfo: PropertyInfo,
-        propertyName: String
-    ) -> ClassifiedTransitions {
-        let switched: [StateTransition] = group.flatMap { obs in
-            obs.sources.map { source in
-                StateTransition(
-                    from: source.caseName, toState: obs.rhsCaseName,
-                    trigger: obs.funcName, guardText: source.guardText
-                )
-            }
-        }
-        // The same assignment in both branches of an `if`, or in each clause of an `#if`, is one
-        // transition (#135).
-        let withSource = Set(group.filter { !$0.sources.isEmpty }.map(\.assignment))
-        let withoutSource = group.filter { !withSource.contains($0.assignment) }
-        let unknown = withoutSource.map { obs in
-            StateTransition(from: "*", toState: obs.rhsCaseName, trigger: obs.funcName)
-        }
-        if !switched.isEmpty {
-            let confidence: DetectionConfidence = propertyInfo.typeInferred ? .medium : .high
-            let notes = propertyInfo.typeInferred
-                ? ["Enum type inferred from initializer; no explicit annotation."]
-                : []
-            return ClassifiedTransitions(
-                transitions: switched.withoutRepeats(),
-                omitted: unknown.withoutRepeats(),
-                confidence: confidence,
-                notes: notes
+        return properties.compactMap { property in
+            guard let group = observed[property],
+                  let last = group.last(where: \.property.isCertain) ?? group.last,
+                  let cases = declarations.types.states(of: last.property.stateType) else { return nil }
+            return StateMachineAssignments(
+                host: last.host,
+                property: last.property,
+                cases: cases,
+                initialCases: declarations.initialCases(of: last.property, in: last.host),
+                accessedNames: declarations.accessedNames(of: last.property.name, in: last.host),
+                assignments: Self.assignments(of: group)
             )
         }
-        return ClassifiedTransitions(
-            transitions: unknown.withoutRepeats(),
-            confidence: .low,
-            notes: ["No assignment to \(propertyName) has a known source, usually because none is in a switch over it."]
-        )
+    }
+
+    /// The assignments of `observed`, without those that have a source where they are observed again.
+    private static func assignments(of observed: [ObservedTransition]) -> [StateMachineAssignments.Assignment] {
+        let withSource = Set(observed.filter { !$0.assignment.sources.isEmpty }.map(\.identifier))
+        return observed.filter { !$0.assignment.sources.isEmpty || !withSource.contains($0.identifier) }
+            .map(\.assignment)
     }
 
     // MARK: - Static factory
@@ -211,13 +178,33 @@ final class StateMachineExtractor: PropertyStatesVisitor {
         StateMachineCandidate.models(of: candidates(in: source))
     }
 
-    /// Parse `source`, read from `file` when there is one, and extract all candidate state machines.
-    static func candidates(in source: String, file: URL? = nil) -> [StateMachineCandidate] {
+    /// Parse `source` and extract all candidate state machines, as if there were no other file.
+    static func candidates(in source: String) -> [StateMachineCandidate] {
         ParsingStack.run {
-            let sourceFile = ParsingStack.parse(source, file: file)
-            let extractor = StateMachineExtractor(declarations: StateMachineDeclarations(in: sourceFile))
-            extractor.walk(sourceFile)
-            return extractor.buildCandidates()
+            let sourceFile = ParsingStack.parse(source)
+            return StateMachineAssignments.candidates(of: assignments(in: sourceFile).found.map { ("", $0) })
         }
+    }
+
+    /// The assignments in `file` to each property that can hold a state, and the properties that other files
+    /// may tell more of. `outlines` are of what it uses from those, and `enums` are those of its properties.
+    /// Call it inside `ParsingStack.run`.
+    static func assignments(
+        in file: SourceFileSyntax,
+        with outlines: [SourceFileSyntax] = [],
+        enums: [DeclaredTypes.Path: DeclaredTypes.Path] = [:]
+    ) -> (found: [StateMachineAssignments], open: [StateMachineOpenProperty]) {
+        let extractor = StateMachineExtractor(
+            declarations: StateMachineDeclarations(in: file, with: outlines, enums: enums)
+        )
+        extractor.walk(file)
+        let found = extractor.assignmentsByProperty()
+        let withoutStore = found.filter { known in
+            known.property.isCertain && extractor.declarations.lacksStore(of: known.property.name, in: known.host)
+        }
+        let certain = withoutStore.map {
+            StateMachineOpenProperty(host: $0.host, name: $0.property.name, isCertain: true)
+        }
+        return (found, extractor.openProperties + certain)
     }
 }

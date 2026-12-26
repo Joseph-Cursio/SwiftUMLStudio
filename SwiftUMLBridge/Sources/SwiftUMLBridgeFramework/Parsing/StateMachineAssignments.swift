@@ -1,0 +1,91 @@
+/// The assignments to one property that can hold a state, as one or more files have them.
+struct StateMachineAssignments {
+    struct Assignment {
+        let toState: String
+        let trigger: String
+        /// The enum cases the property can be in just before. Empty if they are unknown.
+        let sources: [PropertyState]
+    }
+
+    /// The names of the types around the property, and its type's own.
+    let host: DeclaredTypes.Path
+    /// The property as it was found, without what is told of its transitions.
+    let property: StateMachinePropertyInfo
+    let cases: [String]
+    let initialCases: [String]
+    let accessedNames: AccessedNames?
+    var assignments: [Assignment]
+
+    /// Whether some value that is assigned is a case of the enum. It can also be a constant of it.
+    var hasCaseAssigned: Bool { assignments.contains { cases.contains($0.toState) } }
+
+    /// The type's name with the types around it, but not the bodies around it, which have no name.
+    private var hostFullName: String { host.filter { !$0.hasPrefix("{") }.joined(separator: ".") }
+
+    /// The state machine that the assignments make.
+    ///
+    /// Each is a transition from the state that a `switch` shows the property is in just before. If only some
+    /// have one, a note names the others. If none has, all are from an unknown state and the confidence is low.
+    var candidate: StateMachineCandidate {
+        let known: [StateTransition] = assignments.flatMap { assignment in
+            assignment.sources.map { source in
+                StateTransition(
+                    from: source.caseName, toState: assignment.toState,
+                    trigger: assignment.trigger, guardText: source.guardText
+                )
+            }
+        }
+        // The same assignment in both branches of an `if`, or in each clause of an `#if`, is one
+        // transition (#135).
+        let unknown = assignments.filter(\.sources.isEmpty)
+            .map { StateTransition(from: "*", toState: $0.toState, trigger: $0.trigger) }
+        let confidence: DetectionConfidence
+        var notes: [String] = []
+        if known.isEmpty {
+            confidence = .low
+            notes = [
+                "No assignment to \(property.name) has a known source, "
+                    + "usually because none is in a switch over it.",
+            ]
+        } else if property.typeInferred {
+            confidence = .medium
+            notes = ["Enum type inferred from initializer; no explicit annotation."]
+        } else {
+            confidence = .high
+        }
+        return StateMachineCandidate(
+            hostName: property.hostName,
+            hostFullName: hostFullName,
+            enumName: property.stateType.last ?? "",
+            enumPath: property.isCertain ? property.stateType : nil,
+            propertyName: property.name,
+            accessedNames: accessedNames,
+            cases: cases,
+            initialCases: initialCases,
+            transitions: (known.isEmpty ? unknown : known).withoutRepeats(),
+            omittedTransitions: known.isEmpty ? [] : unknown.withoutRepeats(),
+            confidence: confidence,
+            notes: notes
+        )
+    }
+
+    /// The candidates of files that are read together: `home` is the file that declares the property. All the
+    /// assignments to one property are read as if they were in one file.
+    static func candidates(of all: [(home: String, assignments: Self)]) -> [StateMachineCandidate] {
+        var joined: [Self] = []
+        var indexes: [[String]: Int] = [:]
+        for (home, new) in all {
+            let key = [home] + new.host + [new.property.name, new.property.stateType.last ?? ""]
+            guard let index = indexes[key] else {
+                indexes[key] = joined.count
+                joined.append(new)
+                continue
+            }
+            let together = joined[index].assignments + new.assignments
+            // An extension's file may know less of the property than its type's.
+            if new.property.isCertain, !joined[index].property.isCertain { joined[index] = new }
+            joined[index].assignments = together
+        }
+        return joined.map(\.candidate)
+    }
+}

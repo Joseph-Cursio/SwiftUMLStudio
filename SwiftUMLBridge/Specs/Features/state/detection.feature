@@ -1553,7 +1553,7 @@ Feature: A state machine is an enum property and the code that assigns it
         """
       Then there are no candidates
 
-  Rule: Each file is read on its own
+  Rule: A type that is declared in several files, as for several platforms, is one candidate
 
     Scenario: One property written in two files is one candidate, with the lower confidence
       Given the Swift file "Mac.swift":
@@ -1734,11 +1734,9 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | running | start   |
         | running | done    | finish  |
 
-    # The user guide asks for "a property on another type", and doesn't say it has to be in the enum's file. An
-    # extension in a file of its own isn't matched with its type's property either.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/320
-    @undecided
-    Scenario: An enum in another file than the property makes no candidate
+  Rule: An enum, a property and the functions that assign it are matched across files
+
+    Scenario: An enum in another file than the property
       Given the Swift file "Phase.swift":
         """swift
         enum Phase { case idle, running }
@@ -1755,4 +1753,126 @@ Feature: A state machine is an enum property and the code that assigns it
             }
         }
         """
+      Then the candidates are:
+        | candidate | confidence | note |
+        | Job.Phase | high       |      |
+      And the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | start   |
+
+    Scenario: An enum, a property and a function in a file each
+      Given the Swift file "Job.swift":
+        """swift
+        final class Job {
+            var phase = Phase.running
+        }
+        """
+      And the Swift file "Job+Phase.swift":
+        """swift
+        extension Job {
+            enum Phase { case idle, running }
+        }
+        """
+      And the Swift file "Job+Stop.swift":
+        """swift
+        extension Job {
+            func stop() {
+                switch phase {
+                case .running: phase = .idle
+                case .idle: break
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note                                                         |
+        | Job.Phase | medium     | Enum type inferred from initializer; no explicit annotation. |
+      And the candidate Job.Phase has medium confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    |         |       |
+        | running | yes     |       |
+      And its transitions are:
+        | from    | to   | trigger |
+        | running | idle | stop    |
+
+    # So reset doesn't lower the confidence, as it wouldn't in Job.swift.
+    Scenario: A type and its extensions are read as if they were in one file
+      Given the Swift file "Job.swift":
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      And the Swift file "Job+Reset.swift":
+        """swift
+        extension Job {
+            func reset() { phase = .idle }
+        }
+        """
+      Then the candidates are:
+        | candidate | confidence | note                                                                                                       |
+        | Job.Phase | high       | The diagram leaves out a transition, as the state it starts from is unknown: to idle in reset(). |
+
+    Scenario: A private view with an enum in another file
+      Given the Swift file "LoadPhase.swift":
+        """swift
+        enum LoadPhase { case idle, loading }
+        """
+      And the Swift file "Screen.swift":
+        """swift
+        private struct Row: View {
+            @State private var phase: LoadPhase = .idle
+            var body: some View { Button("Load") { load() } }
+            private func load() {
+                switch phase {
+                case .idle: phase = .loading
+                case .loading: break
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate     | confidence | note |
+        | Row.LoadPhase | high       |      |
+
+    Scenario: A private enum isn't seen from other files
+      Given the Swift file "Phase.swift":
+        """swift
+        private enum Phase { case idle, running }
+        """
+      And the Swift file "Job.swift":
+        """swift
+        final class Job {
+            var phase: Phase = .idle
+            func start() { phase = .running }
+        }
+        """
       Then there are no candidates
+
+    Scenario: A file's own enum is meant before one of another file
+      Given the Swift file "Job.swift":
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            var phase: Phase = .idle
+            func start() { phase = .running }
+        }
+        """
+      And the Swift file "Phase.swift":
+        """swift
+        enum Phase { case off, on }
+        """
+      Then the candidate Job.Phase has low confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | running |         |       |

@@ -4,6 +4,8 @@ import SwiftSyntax
 private struct StateMachineMember {
     let hostName: String
     let type: DeclaredTypes.StateType
+    /// The names that its type is written with.
+    let writtenType: [String]?
     let typeInferred: Bool
     /// What its accessors name, if it is computed.
     let accessedNames: AccessedNames?
@@ -53,9 +55,20 @@ final class StateMachineDeclarations: SyntaxVisitor {
 
     private var functionDepth = 0
 
-    init(in file: SourceFileSyntax) {
-        types = DeclaredTypes(in: file)
+    /// The enums of properties that were looked up in other files, by the path of the property.
+    private let enums: [DeclaredTypes.Path: DeclaredTypes.Path]
+
+    /// `outlines` are of what `file` uses from other files (#320).
+    init(
+        in file: SourceFileSyntax,
+        with outlines: [SourceFileSyntax] = [],
+        enums: [DeclaredTypes.Path: DeclaredTypes.Path] = [:]
+    ) {
+        types = DeclaredTypes(in: file, with: outlines)
+        self.enums = enums
         super.init(viewMode: .sourceAccurate)
+        for outline in outlines { walk(outline) }
+        // Last, as what is written last counts where it isn't certain what a name means.
         walk(file)
     }
 
@@ -82,6 +95,7 @@ final class StateMachineDeclarations: SyntaxVisitor {
             if node.parent?.is(MemberBlockItemSyntax.self) == true {
                 members[host, default: [:]][name, default: []].append(StateMachineMember(
                     hostName: hostName, type: stateType(of: binding),
+                    writtenType: Self.writtenType(of: binding),
                     typeInferred: isInferred,
                     accessedNames: binding.accessorBlock.flatMap { AccessedNames(in: $0) },
                     initialValue: binding.initializer?.value,
@@ -92,6 +106,11 @@ final class StateMachineDeclarations: SyntaxVisitor {
             }
         }
         return .visitChildren
+    }
+
+    private static func writtenType(of binding: PatternBindingSyntax) -> [String]? {
+        if let annotation = binding.typeAnnotation { return annotation.type.writtenType?.names }
+        return binding.initializer?.value.as(MemberAccessExprSyntax.self)?.base?.writtenType?.names
     }
 
     private func stateType(of binding: PatternBindingSyntax) -> DeclaredTypes.StateType {
@@ -146,19 +165,48 @@ final class StateMachineDeclarations: SyntaxVisitor {
         let declared = isLocal ? [] : types.path(around: node).flatMap { members[$0]?[name] } ?? []
         if let last = declared.last, last.type != .unknown, declared.allSatisfy({ $0.type == last.type }) {
             guard case .states(let path) = last.type else { return nil }
-            // An extension that has a static one may write the host with another name.
-            let ownName = types.path(around: node)?.last
-            let hostName = declared.contains { $0.hostName == ownName } ? ownName : nil
-            return StateMachinePropertyInfo(
-                name: name, hostName: hostName ?? last.hostName,
-                stateType: path, isCertain: true, typeInferred: last.typeInferred
-            )
+            return certainProperty(name, declared: declared, stateType: path, seenFrom: node)
+        }
+        // An enum in an `#if` of another file isn't certain by the names alone.
+        if !declared.isEmpty, let path = types.path(around: node).flatMap({ enums[$0 + [name]] }) {
+            guard types.states(of: path) != nil else { return nil }
+            return certainProperty(name, declared: declared, stateType: path, seenFrom: node)
         }
         guard let hostName = types.shownName(around: node), let written = lastWrittenTypes[hostName]?[name],
               let path = types.lastEnum(named: written.name) else { return nil }
         return StateMachinePropertyInfo(
             name: name, hostName: hostName, stateType: path, isCertain: false, typeInferred: written.isInferred
         )
+    }
+
+    private func certainProperty(
+        _ name: String,
+        declared: [StateMachineMember],
+        stateType: DeclaredTypes.Path,
+        seenFrom node: some SyntaxProtocol
+    ) -> StateMachinePropertyInfo? {
+        guard let last = declared.last else { return nil }
+        // An extension that has a static one may write the host with another name.
+        let ownName = types.path(around: node)?.last
+        let hostName = declared.contains { $0.hostName == ownName } ? ownName : nil
+        return StateMachinePropertyInfo(
+            name: name, hostName: hostName ?? last.hostName,
+            stateType: stateType, isCertain: true, typeInferred: last.typeInferred
+        )
+    }
+
+    /// Whether another file may tell more of `property`, of the type at `host`: it isn't declared here, or its
+    /// type isn't.
+    func isOpen(_ property: String, in host: DeclaredTypes.Path) -> Bool {
+        members[host]?[property]?.contains { $0.type == .unknown } ?? true
+    }
+
+    /// Whether another file may have the property that stores the value of `property`, which is computed.
+    func lacksStore(of property: String, in host: DeclaredTypes.Path) -> Bool {
+        accessedNames(of: property, in: host)?.storing.contains { name in
+            // `_phase` is also the wrapper of `phase`.
+            [name, String(name.drop { "_$".contains($0) })].allSatisfy { members[host]?[$0] == nil }
+        } ?? false
     }
 
     /// What the accessors of `property` name, and those of the computed properties that they name.
@@ -245,6 +293,9 @@ final class StateMachineDeclarations: SyntaxVisitor {
         if let path = names.flatMap({ types.meaning(of: $0, seenFrom: expr).path }), info.isCertain {
             return path == info.stateType ? name : nil
         }
+        // `Mode.running` for a `var phase: Mode`, though what `Mode` is an alias for was only looked up (#320).
+        if let names, let host = types.path(around: expr), enums[host + [property]] != nil,
+           members[host]?[property]?.contains(where: { $0.writtenType == names }) == true { return name }
         // One that isn't found may start with the module or a value: `type(of: self).Phase.running`.
         let ownName = base.as(MemberAccessExprSyntax.self)?.declName.baseName.memberReferenceName ?? names?.last
         return ownName == info.stateType.last ? name : nil
