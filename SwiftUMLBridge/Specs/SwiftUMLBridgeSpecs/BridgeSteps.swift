@@ -10,6 +10,9 @@ enum BridgeSteps {
         try defineCandidateSteps(in: &registry)
         try defineStateAndTransitionSteps(in: &registry)
         try defineClassDiagramSteps(in: &registry)
+        try defineSequenceSteps(in: &registry)
+        try defineEntitySteps(in: &registry)
+        try defineFileSteps(in: &registry)
         return registry
     }
 
@@ -94,7 +97,7 @@ enum BridgeSteps {
     // MARK: - Class diagrams
 
     /// The formats a scenario can name, as it names them.
-    private static let classDiagramFormats: [(name: String, format: DiagramFormat)] = [
+    static let textFormats: [(name: String, format: DiagramFormat)] = [
         ("PlantUML", .plantuml),
         ("Mermaid", .mermaid),
     ]
@@ -102,20 +105,20 @@ enum BridgeSteps {
     private static func defineClassDiagramSteps(in registry: inout StepRegistry<BridgeWorld>) throws {
         try registry.define("the class diagram's relationships are:") { world, context in
             let expected = try context.docString().content
-            for (name, format) in classDiagramFormats {
+            for (name, format) in textFormats {
                 try check(world.classDiagram(in: format), named: name, has: expected)
             }
         }
         // A phrase for each, not a {word}: a misspelled format is then a step no definition matches,
         // which fails a @wip scenario as well.
-        for (name, format) in classDiagramFormats {
+        for (name, format) in textFormats {
             try registry.define("the \(name) class diagram's relationships are:") { world, context in
                 try check(world.classDiagram(in: format), named: name, has: context.docString().content)
             }
         }
         try registry.define("the class diagram has no relationships") { world, context in
             try context.expectNothingBelow()
-            for (name, format) in classDiagramFormats {
+            for (name, format) in textFormats {
                 try check(world.classDiagram(in: format), named: name, has: "")
             }
         }
@@ -133,7 +136,7 @@ enum BridgeSteps {
     // MARK: - Tables
 
     /// A column a table can have, and what goes in it for each row.
-    private struct Column<Row> {
+    struct Column<Row> {
         let name: String
         let isOptional: Bool
         let value: (Row) -> String
@@ -147,7 +150,7 @@ enum BridgeSteps {
 
     /// Checks that `table` has a row for each of `rows`, in order, under a header that names
     /// `columns` in order. It may leave out only an optional column.
-    private static func check<Row>(
+    static func check<Row>(
         _ rows: [Row],
         against table: DataTable,
         columns: [Column<Row>],
@@ -161,7 +164,7 @@ enum BridgeSteps {
     }
 }
 
-private extension StepContext {
+extension StepContext {
     /// Fails a step with a table or doc string that it wouldn't read, and so wouldn't check.
     func expectNothingBelow() throws {
         try expect(
@@ -176,5 +179,13 @@ private extension StepContext {
         case let .string(text), let .word(text): return text
         default: throw StepFailure("Parameter \(index + 1) of \"\(step.text)\" isn't text.")
         }
+    }
+
+    /// The value of the `{int}` parameter at `index`.
+    func number(at index: Int) throws -> Int {
+        guard case let .int(number) = arguments[index] else {
+            throw StepFailure("Parameter \(index + 1) of \"\(step.text)\" isn't a number.")
+        }
+        return number
     }
 }

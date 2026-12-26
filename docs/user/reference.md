@@ -916,7 +916,7 @@ The sequence extractor uses SwiftSyntax to walk function bodies. Only statically
 #### Sequence diagram limitations
 
 - **Variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved.
-- **No dynamic dispatch resolution.** Protocol method calls through an existential are treated as same-type calls.
+- **No dynamic dispatch resolution.** A call through a value of a protocol type is unresolved, like any other call to a value. A bare or `self` call to a protocol's method goes to the caller's own type, and isn't followed into the protocol's extension.
 - **Entry point must exist.** If no functions match `Type.method` in the parsed sources, `SequenceScript.empty` is returned and the diagram is blank.
 - **Depth applies per unique caller.** Each `Type.method` pair is visited at most once, regardless of depth.
 
