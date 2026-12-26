@@ -104,13 +104,14 @@ struct ERStoredPropertyTests {
     }
 
     /// `@Model`'s metadata keeps only the first `@Relationship`, so the second one's `inverse:`
-    /// pairs nothing. (At run time SwiftData can still infer a lone inverse; that is not drawn.)
+    /// pairs nothing. (`editor` keeps SwiftData from finding the inverse by itself.)
     @Test("only the first @Relationship's inverse counts", arguments: [
         ("@Relationship(deleteRule: .cascade) @Relationship(inverse: \\Book.writer)",
-         ["Author.books -> Book", "Book.writer -> Author"]),
+         ["Author.books -> Book", "Book.writer -> Author", "Book.editor -> Author"]),
         ("@Relationship(inverse: \\Book.writer) @Relationship(deleteRule: .cascade)",
-         ["Author.books -> Book"]),
-        ("@Relationship(deleteRule: .cascade)", ["Author.books -> Book", "Book.writer -> Author"]),
+         ["Author.books -> Book", "Book.editor -> Author"]),
+        ("@Relationship(deleteRule: .cascade)",
+         ["Author.books -> Book", "Book.writer -> Author", "Book.editor -> Author"]),
     ])
     func firstRelationshipWins(attributes: String, expected: [String]) {
         let relationships = ERModelExtractor.extract(from: """
@@ -119,6 +120,7 @@ struct ERStoredPropertyTests {
             }
             @Model final class Book {
                 var writer: Author?
+                var editor: Author?
             }
             """).relationships
                 .map { "\($0.from).\($0.label) -> \($0.toEntity)" }

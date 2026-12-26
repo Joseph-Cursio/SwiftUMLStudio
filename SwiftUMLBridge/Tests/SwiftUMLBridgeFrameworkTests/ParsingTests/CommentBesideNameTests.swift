@@ -31,7 +31,8 @@ struct CommentBesideNameTests {
             """
         let model = ERModelExtractor.extract(from: source)
         let control = ERModelExtractor.extract(from: uncommented(source))
-        #expect(control.relationships.map(\.label).sorted() == ["owner", "pets"])
+        #expect(control.relationships.map(\.label) == ["pets"])
+        #expect(control.relationships.map(\.inverseLabel) == ["owner"])
         #expect(control.entities.flatMap(\.attributes).map(\.type) == ["String", "String", "String"])
         #expect(model == control)
     }

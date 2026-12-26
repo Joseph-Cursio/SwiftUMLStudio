@@ -6,7 +6,8 @@ import Foundation
 /// Paths ending in `.xcdatamodeld` are dispatched to `CoreDataModelExtractor`;
 /// other paths fall through the SwiftData `@Model` path. Both contribute to
 /// the same merged `ERModel` so a project that mixes the two stacks renders
-/// a single diagram. GRDB schemas are deferred to a follow-up commit.
+/// a single diagram. GRDB records and SQLite.swift tables are read by
+/// `PersistenceSchemaExtractor`.
 public struct ERDiagramGenerator: ERDiagramGenerating, Sendable {
     public init() {
         // Public because a struct's implicit initializer is internal; there is no state to set.
@@ -32,27 +33,20 @@ public struct ERDiagramGenerator: ERDiagramGenerating, Sendable {
             )
         }
 
-        // Step 2 — fall through to Swift-source parsing. Each file is
-        // examined by both ERModelExtractor (SwiftData @Model) and
-        // PersistenceSchemaExtractor (GRDB). The two extractors look for
-        // mutually-exclusive signals so a file is only ever an entity in one
-        // of them; running both per file is simpler than trying to predict
-        // which one applies. Skipping the pass entirely when there are no
-        // Swift sources avoids FileCollector's empty-paths fallback, which
-        // walks the cwd and overflows the stack under sandboxed test hosts.
+        // Step 2 — read the Swift sources: SwiftData's models of all files together, as a relationship can be
+        // to a model in another file (#341), then the other stacks file by file. Skipping this when there are
+        // no Swift sources avoids FileCollector's empty-paths fallback, which walks the cwd and overflows the
+        // stack under sandboxed test hosts.
         if !swiftSourcePaths.isEmpty {
             let files = FileCollector().getFiles(for: swiftSourcePaths)
-            for file in files {
-                guard let source = try? String(contentsOf: file, encoding: .utf8) else { continue }
-                let swiftDataModel = ERModelExtractor.extract(from: source, file: file)
+            let models = [ERModelExtractor.extract(from: files)] + files.lazy.compactMap { file in
+                (try? String(contentsOf: file, encoding: .utf8)).map {
+                    PersistenceSchemaExtractor.extract(from: $0, file: file)
+                }
+            }
+            for model in models {
                 mergeIn(
-                    swiftDataModel, entities: &entities, relationships: &relationships,
-                    seenEntity: &seenEntity, seenRelationship: &seenRelationship
-                )
-
-                let grdbModel = PersistenceSchemaExtractor.extract(from: source, file: file)
-                mergeIn(
-                    grdbModel, entities: &entities, relationships: &relationships,
+                    model, entities: &entities, relationships: &relationships,
                     seenEntity: &seenEntity, seenRelationship: &seenRelationship
                 )
             }
@@ -89,20 +83,21 @@ public struct ERDiagramGenerator: ERDiagramGenerating, Sendable {
             seenEntity.insert(entity.name)
             entities.append(entity)
         }
+        // Another file or bundle can declare a relationship again, from either side.
+        let drawn = Set(relationships.map(Self.key))
         for relationship in model.relationships {
-            let key = relationshipKey(relationship)
-            if !seenRelationship.contains(key) {
-                seenRelationship.insert(key)
-                relationships.append(relationship)
+            let inverse = relationship.inverseLabel.map {
+                "\(relationship.toEntity).\($0)|\(relationship.from)"
             }
+            if let inverse, drawn.contains(inverse) { continue }
+            guard seenRelationship.insert(Self.key(relationship)).inserted else { continue }
+            relationships.append(relationship)
+            if let inverse { seenRelationship.insert(inverse) }
         }
     }
 
-    /// Canonical key for an edge — order-independent so a relationship
-    /// rediscovered from an `.xcdatamodeld` follow-up won't duplicate the
-    /// SwiftData-discovered one.
-    private func relationshipKey(_ relationship: ERRelationship) -> String {
-        let ends = [relationship.from, relationship.toEntity].sorted()
-        return "\(ends[0])|\(ends[1])|\(relationship.label)|\(relationship.inverseLabel ?? "")"
+    /// The property that `relationship` is drawn for.
+    private static func key(_ relationship: ERRelationship) -> String {
+        "\(relationship.from).\(relationship.label)|\(relationship.toEntity)"
     }
 }

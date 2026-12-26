@@ -1,4 +1,4 @@
-/// What one type, extension or typealias at the top of a file tells the other files of a state machine: the
+/// What one type, extension or typealias at the top of a file tells the other files of a project: the
 /// types and properties in it, without the code (#320).
 ///
 /// It is kept as text, as a syntax node keeps the whole file it is from in memory. `StateMachineDeclarations`

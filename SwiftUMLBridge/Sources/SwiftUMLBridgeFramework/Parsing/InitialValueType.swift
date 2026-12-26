@@ -1,13 +1,13 @@
 import SwiftSyntax
 
 /// Tells the type of a property that has no written one from its initial value, as far as the source
-/// says it: `0` is an `Int`, `[Book]()` a `[Book]` and `Genre.fiction` a `Genre`, if the file declares
-/// that enum (#340).
+/// says it: `0` is an `Int`, `[Book]()` a `[Book]` and `Genre.fiction` a `Genre`, if one of the
+/// files read declares that enum (#340).
 ///
 /// `nil` is for a value whose type only the compiler knows, such as `makeCode()` or `Defaults.title`.
 /// A guess could be wrong, and nothing in the diagram would show it.
 struct InitialValueType {
-    /// The types that the file declares.
+    /// The types that are declared in what is read.
     let types: DeclaredTypes
 
     func name(of value: ExprSyntax) -> String? {
@@ -93,7 +93,7 @@ struct InitialValueType {
         return Self.failableLabels[type] == label || label == "exactly"
     }
 
-    /// A case of an enum in this file, or a member of one of Swift's own types that is known to be of
+    /// A case of an enum that is read, or a member of one of Swift's own types that is known to be of
     /// that type.
     private func name(of member: MemberAccessExprSyntax) -> String? {
         if let type = name(ofEnumWithCase: member) { return type }
@@ -115,7 +115,7 @@ struct InitialValueType {
         return Self.spelled(base)
     }
 
-    /// Whether `names` isn't a type that the file declares itself.
+    /// Whether `names` isn't a type that the project declares itself.
     private func isSwiftsOwn(_ names: [String], seenFrom node: some SyntaxProtocol) -> Bool {
         switch types.meaning(of: names, seenFrom: node) {
         case .nothing: true

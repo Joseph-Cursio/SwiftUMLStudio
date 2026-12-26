@@ -505,7 +505,7 @@ ER diagrams require a Pro subscription. Studio detects four persistence stacks:
 
 | Stack | Detected from |
 |---|---|
-| **SwiftData** | `@Model` class with `@Relationship` annotations |
+| **SwiftData** | `@Model` class; relationships are properties whose type is one, or with `@Relationship` |
 | **Core Data** | `.xcdatamodeld` bundle (the active version is selected via `.xccurrentversion`) |
 | **GRDB** | Type conforms to `FetchableRecord` / `PersistableRecord` (or related), with `belongsTo` / `hasOne` / `hasMany` associations |
 | **SQLite.swift** | `Table("name")` value with `Expression<T>("col")` columns |

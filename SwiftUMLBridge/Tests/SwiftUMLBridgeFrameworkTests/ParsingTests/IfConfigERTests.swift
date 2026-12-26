@@ -124,6 +124,7 @@ struct IfConfigERTests {
                 @Model final class Book {
                     var title: String = ""
                     var writer: Author?
+                    var editor: Author?
                 }
                 """, ifConfig: ifConfig)).relationships
                 .map { "\($0.from).\($0.label) -> \($0.toEntity) inverse=\($0.inverseLabel ?? "nil")" }
@@ -131,7 +132,8 @@ struct IfConfigERTests {
             let expected = ifConfig || attribute.hasPrefix("#if !")
                 ? ["Author.books -> Book inverse=writer"]
                 : ["Author.books -> Book inverse=nil", "Book.writer -> Author inverse=nil"]
-            #expect(relationships == expected, "ifConfig: \(ifConfig)")
+            // `editor` keeps SwiftData from finding the inverse by itself.
+            #expect(relationships == expected + ["Book.editor -> Author inverse=nil"], "ifConfig: \(ifConfig)")
         }
     }
 
