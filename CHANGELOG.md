@@ -99,6 +99,14 @@ do not.
   draws, as PlantUML and Mermaid text, and what the extension settings,
   excludes, labels and styles change. One scenario is `@wip`: a typealias
   of a composition isn't followed to its parts (#327).
+- **So are sequence calls, SwiftData entities and the choice of files**
+  (#321). In `SwiftUMLBridge/Specs/Features`, `sequence/calls.feature` says
+  which calls a sequence diagram has and which type each goes to,
+  `er/entities.feature` which attributes and relationships an ER diagram
+  has, and `files/exclude_paths.feature` which files the paths and
+  `files.include` / `files.exclude` leave in. Writing them turned up bugs,
+  which are `@wip` scenarios, and open questions, which are `@undecided`
+  (#336–#343).
 - **Wall-clock time limits are checked only off CI** (#237). Eight limits
   in `SupertypeEdgeKindCertaintyTests`, `AliasSpelledExtensionScopeTests`
   and `NestedSquareBracketTests` read the wall clock, which counts time
