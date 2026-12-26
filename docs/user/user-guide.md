@@ -780,6 +780,8 @@ A framework's own name may be written with its module: `@SwiftData.Model`, `GRDB
 
 Only the properties SwiftData stores are drawn: stored instance properties, including those with `willSet` / `didSet`. A computed, `static` or `class` property is left out. A `@Transient` property is drawn as a column marked transient, never as a relationship or a key, whatever its type or its other attributes. As in `@Model`, only the first `@Attribute` and the first `@Relationship` on a property are read.
 
+A property with no written type gets the type its initial value tells: `var pages = 0` is an `Int`, and `var books = [Book]()` is a relationship to `Book`. This works for literals, for a call to a type's name (an initializer of your own that can fail is drawn as if it couldn't), for `as`, for simple arithmetic, for a case of an enum in the same file and for a few constants such as `Date.now`. The source isn't compiled, so any other value, such as `makeCode()` or `Defaults.title`, gives a column of type `Any`. Write the type to see it.
+
 Members and attributes inside `#if` are read in every clause, as the class diagram reads them. This covers SwiftData properties and attributes (`@Model` included), GRDB columns and SQLite.swift tables and columns. A property, column or table declared in more than one clause is drawn once, from the first clause. Where an `#if` chooses between attributes, the first `@Attribute` of each clause is read, so an `@Attribute(.unique)` in the `#else` clause makes the property unique even when the `#if` clause has an `@Attribute` without it.
 
 The extractors look for mutually-exclusive signals so a single source file is never represented twice.

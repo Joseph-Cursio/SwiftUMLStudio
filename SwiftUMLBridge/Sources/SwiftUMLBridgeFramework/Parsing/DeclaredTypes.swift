@@ -129,6 +129,22 @@ final class DeclaredTypes: SyntaxVisitor {
         return declaration.enumCount == declaration.clauses.count ? .states(path) : .unknown
     }
 
+    /// Whether the type at `path` is certain to be an enum with a case called `name`, with or without
+    /// associated values.
+    func isCase(_ name: String, of path: Path) -> Bool {
+        isEnum(path) && declarations[path]?.cases.contains(name) == true
+    }
+
+    /// Whether the type at `path` is certain to be an enum.
+    func isEnum(_ path: Path) -> Bool {
+        declarations[path].map { $0.enumCount > 0 && $0.enumCount == $0.clauses.count } ?? false
+    }
+
+    /// Whether the type at `path` is one that is only extended here, as `Date` is in `extension Date`.
+    func isOnlyExtended(_ path: Path) -> Bool {
+        declarations[path].map { $0.isOpen && !$0.isProtocol } ?? false
+    }
+
     /// The last enum in the file that is called `name`, of those whose cases can be states.
     func lastEnum(named name: String) -> Path? { enumsByName[name] }
 
