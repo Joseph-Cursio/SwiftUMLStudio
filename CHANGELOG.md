@@ -157,6 +157,15 @@ do not.
   stderr, naming the line and column where reading stopped, and library
   callers get it through `SourceReadNotices`. The limit is unchanged. A
   generic `<` counts towards it too, which the user guides left out.
+- **`classdiagram` reads each file once, says when a path is wrong, and filters
+  packages** (#343). A type in a file that two paths reach, as in
+  `classdiagram Sources Sources/App`, was drawn twice; the other commands read
+  such a file once now too. A path to nothing gets a warning on stderr, and the
+  error that there are no Swift files if no other path has any: it gave an empty
+  diagram. With `--package`, `--exclude`, `files.include` and `files.exclude` did
+  nothing. They choose among the files of the package's targets now, so a config
+  file in the current directory can change the diagram of a package, or leave it
+  no Swift files, which is an error. What a left-out file imports still counts.
 - **Sequence diagrams draw more asynchronous calls as asynchronous** (#338).
   Only a call directly after `await` was. Now one in an `async let` is too, and
   one that `await` is applied to through parentheses, a tuple, `!`, `?`, a

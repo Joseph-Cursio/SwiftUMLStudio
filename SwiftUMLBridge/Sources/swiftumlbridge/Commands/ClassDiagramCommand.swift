@@ -39,7 +39,8 @@ extension SwiftUMLBridgeCLI {
         @Option(help: """
             Path to a Package.swift directory. Activates module-aware mode: \
             each type is tagged with its SPM target and rendered with a \
-            module stereotype. Overrides any positional `paths` arguments.
+            module stereotype. Overrides any positional `paths` arguments; \
+            `--exclude` and the config file's `files` choose among its files.
             """)
         var package: String?
 
@@ -88,31 +89,47 @@ extension SwiftUMLBridgeCLI {
 
             BridgeLogger.shared.info("SDK: \(sdk ?? "no SDK path provided")")
 
-            let generator = ClassDiagramGenerator()
             let presenter = output.reportingPresenter
-
-            if let packagePath = package {
-                let (packageRoot, description) = try packagePath.loadedPackage()
-                let script = generator.generateScript(
-                    forPackage: description,
-                    packageRoot: packageRoot,
-                    with: bridgeConfig,
-                    sdkPath: sdk
-                )
-                await presenter.present(script: script)
+            if let package {
+                await presenter.present(script: try packageScript(at: package, with: bridgeConfig))
                 return
             }
+            await ClassDiagramGenerator().generate(
+                for: try chosenFiles(honoring: bridgeConfig.files).map(\.path), with: bridgeConfig,
+                presentedBy: presenter, sdkPath: sdk
+            )
+        }
 
+        /// The diagram of the package at `path`, of the files in its targets that `configuration`
+        /// chooses (#343).
+        private func packageScript(at path: String, with configuration: Configuration) throws -> DiagramScript {
+            let (root, description) = try path.loadedPackage()
+            let chosen = description.choosingSources(
+                honoring: configuration.files, packageRoot: root,
+                in: FileManager.default.currentDirectoryPath
+            )
+            if configuration.files.include?.isEmpty == false || configuration.files.exclude?.isEmpty == false {
+                BridgeLogger.shared.info("files of the package chosen by \(configuration.files.description)")
+            }
+            // A target in C has sources too.
+            guard chosen.sourceFileToModuleMap(packageRoot: root).keys.contains(where: { $0.hasSuffix(".swift") })
+            else { throw CLIError.noSwiftFiles }
+            return ClassDiagramGenerator().generateScript(
+                forPackage: chosen, packageRoot: root, with: configuration, sdkPath: sdk
+            )
+        }
+
+        /// The files that `paths` and `fileOptions` choose, with a warning for each path to nothing.
+        private func chosenFiles(honoring fileOptions: FileOptions) throws -> [URL] {
             let directory = FileManager.default.currentDirectoryPath
-            let files = FileCollector().getFiles(for: paths, in: directory, honoring: bridgeConfig.files)
+            // With includes, the paths aren't read.
+            if fileOptions.include?.isEmpty != false { MissingPathReporter.report(paths, in: directory) }
+            let files = FileCollector().getFiles(for: paths, in: directory, honoring: fileOptions)
             // The generator collects these paths again, and an empty list
             // means "the current directory" there — handing it one would
             // diagram every Swift file the paths and filters just ruled out.
             guard !files.isEmpty else { throw CLIError.noSwiftFiles }
-            await generator.generate(
-                for: files.map(\.path), with: bridgeConfig,
-                presentedBy: presenter, sdkPath: sdk
-            )
+            return files
         }
     }
 }

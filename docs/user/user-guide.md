@@ -296,6 +296,8 @@ Multiple `--exclude` values are supported:
 swiftumlbridge classdiagram Sources/ --exclude Sources/Generated/ --exclude Sources/Stubs/
 ```
 
+A file that two paths reach, as in `classdiagram Sources Sources/App`, is read once. A path to nothing gets a warning on stderr.
+
 If the paths, `files.include`, and the exclusions leave no Swift files at all, `classdiagram` exits with an error. See [Troubleshooting](troubleshooting.md#classdiagram-exits-with-no-swift-files-were-found).
 
 ### Choosing a Diagram Format
@@ -406,6 +408,10 @@ swiftumlbridge classdiagram --package /path/to/MyPackage --format mermaid --outp
 ```
 
 `--package` overrides any positional `<paths>` arguments — the file list is derived from each target's `sources` array, and the files are read in path order, so the same package gives the same diagram on every run. Test targets are excluded.
+
+`files.include`, `files.exclude` and `--exclude` choose among those files. Their patterns start at the current directory, not at the package: from inside the package, `--package . --exclude Sources/Mocks`, and from beside it, `--package MyPackage --exclude MyPackage/Sources/Mocks`. A leading `**` starts there too, so for a package elsewhere write `--exclude '../MyPackage/**/Mocks/**'`. A type that only a left-out file declares is drawn as one from outside the package.
+
+A `.swiftumlbridge.yml` in the current directory applies as well: `include: ["Sources/**/*.swift"]` leaves out a target with a path outside `Sources`, and every file of a package elsewhere. `--config /dev/null` turns it off, and `--verbose` prints the filters in use.
 
 Without `--package`, nothing says which module a file belongs to. When several files declare a type of one name, an edge ends on the type in the writer's file, else on the one whose file shares the most leading directories with the writer's. Of those sharing equally, it ends on a type other targets can see in a SwiftPM target the writer's file imports, such as `Sources/ModB` after `import ModB`, else on the first read, a protocol coming before other types and a typealias after them. Among same-named members that extensions add, a dotted name such as `Foo.X` keeps those of the `Foo` it starts at where the writer stands, and a `public` member of that `Foo`'s body comes before an extension's in another directory. That keeps a scan of several packages' edges within each package when each package is its own directory tree, but it is a guess: a directory's name only suggests a module, and only `--package` knows each file's module.
 
