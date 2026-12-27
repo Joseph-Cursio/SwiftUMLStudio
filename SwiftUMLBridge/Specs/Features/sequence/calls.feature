@@ -216,8 +216,7 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to           | call   |
         | Order | Store.shared | save() |
 
-    # A type is a participant under the name that each call has for it, so one type can be two. Nor is a call by the
-    # whole name followed: see "A nested type's methods are followed" below.
+    # A type is a participant under the name that each call has for it, so one type can be two.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/337
     @undecided
     Scenario: A nested type is drawn under each name that it is called by
@@ -346,11 +345,8 @@ Feature: A sequence diagram draws the calls that a method makes
         | Mailer | Mailer | connect() |
         | Mailer | Socket | open()    |
 
-    # Today a type's own body has its methods under Order, and an extension or a call by the whole name has them under
-    # Shop.Order, so neither finds the other's: pack() isn't followed here, nor log(). Whether the arrows should say
-    # Order or Shop.Order is open.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/337
-    @wip
+    # The calls in a method come from its type under the name that the call to the method has for it. So Order is two
+    # participants here: see "A nested type is drawn under each name that it is called by" above.
     Scenario: A nested type's methods are followed, whichever name they are written with
       Given the Swift source:
         """swift
@@ -368,11 +364,53 @@ Feature: A sequence diagram draws the calls that a method makes
         }
         """
       Then the calls from Shop.Order.place are:
+        | from       | to         | call    |
+        | Order      | Order      | pack()  |
+        | Order      | Shop.Order | log()   |
+        | Order      | Box        | close() |
+        | Shop.Order | Console    | show()  |
+
+    Scenario: Of two types with the same name, a call to self stays in its own
+      Given the Swift source:
+        """swift
+        struct Order {
+            func pack() { Bag.close() }
+        }
+        enum Shop {
+            struct Order {
+                func place() { pack() }
+                func pack() { Box.close() }
+            }
+        }
+        """
+      Then the calls from Shop.Order.place are:
+        | from  | to    | call    |
+        | Order | Order | pack()  |
+        | Order | Box   | close() |
+
+    # Swift calls the one in Shop. A type can also be found through a typealias or a superclass, which isn't told apart.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/304
+    @undecided
+    Scenario: Of two types with the same name, a call to that name is followed into both
+      Given the Swift source:
+        """swift
+        struct Order {
+            static func log() { Console.show() }
+        }
+        enum Shop {
+            struct Order {
+                static func log() { Till.print() }
+            }
+            struct Cart {
+                func pay() { Order.log() }
+            }
+        }
+        """
+      Then the calls from Shop.Cart.pay are:
         | from  | to      | call    |
-        | Order | Order   | pack()  |
-        | Order | Order   | log()   |
-        | Order | Box     | close() |
+        | Cart  | Order   | log()   |
         | Order | Console | show()  |
+        | Order | Till    | print() |
 
     # A sequence diagram is read as time going down, but check() runs before charge() here.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/339

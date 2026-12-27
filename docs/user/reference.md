@@ -935,10 +935,17 @@ The sequence extractor uses SwiftSyntax to walk function bodies. Only statically
 
 An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`. In a pattern, `.name()` and `Type.name()`, with or without values, are taken for enum cases, so a call to a static method written that way isn't drawn.
 
+A resolved call is followed into the method that it names, whether that is in the type's own body or in an extension, also for a nested type: from `Order`'s body inside `Shop` into `extension Shop.Order`, and back. A bare call and one to `self` or `Self` stay in the type around them, if it has the method.
+
+Any other call is matched by name, and nothing tells which type Swift means. If both a top-level `Order` and `Shop.Order` have a `log()`, the calls of both can be drawn for `Order.log()`. So can those of another type called `Order` for a bare `log()` that its own type doesn't declare, as when it is inherited.
+
+A nested type is drawn under the name that each call has for it, so one type can be two participants, `Order` and `Shop.Order`. The calls of a method that is followed come from the participant that the first call to it went to. The type of the entry is named as its method is declared: `Order` in its own body, `Shop.Order` in an extension.
+
 #### Sequence diagram limitations
 
 - **Variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved.
 - **No dynamic dispatch resolution.** A call through a value of a protocol type is unresolved, like any other call to a value. A bare or `self` call to a protocol's method goes to the caller's own type, and isn't followed into the protocol's extension.
+- **Some methods aren't followed.** These are a superclass's, those in an extension written with the module's name (`extension MyApp.Shop.Order`), and those of a type called by a nested typealias's name.
 - **Entry point must exist.** If no functions match `Type.method` in the parsed sources, `SequenceScript.empty` is returned and the diagram is blank.
 - **Depth applies per unique caller.** Each `Type.method` pair is visited at most once, regardless of depth.
 
@@ -2054,9 +2061,9 @@ public struct CallEdge: Sendable, Hashable
 A single directed call relationship extracted from a function body by `CallGraphExtractor`.
 
 ```swift
-public let callerType: String     // Type that contains the calling method
+public internal(set) var callerType: String     // Type that contains the calling method
 public let callerMethod: String   // Name of the calling method
-public let calleeType: String?    // Type of the callee; nil when unresolved
+public internal(set) var calleeType: String?    // Type of the callee; nil when unresolved
 public let calleeMethod: String   // Name of the called method
 public internal(set) var isAsync: Bool // true for a call that `await` or `async let` waits for
 public let isUnresolved: Bool     // true when the callee type cannot be statically determined

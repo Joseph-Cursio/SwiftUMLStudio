@@ -66,16 +66,8 @@ struct TypeAliasResolver {
     func entryTypes(of name: String) -> [String] {
         var types: [String] = []
         func add(_ type: String, from scope: DeclarationScope) {
-            var spelled = type
-            // Each step reads one more first part, however many a chain of aliases takes (#248). The
-            // same first part read through its alias again is a cycle, which Swift rejects:
-            // `A.Y`, `B.X.Y`, `A.Y.X.Y`. Dropping the writer's own module shortens the name.
-            var aliasFirsts: Set<Substring> = []
-            while true {
-                if !types.contains(spelled) { types.append(spelled) }
-                guard let next = respelled(spelled, from: scope), next.name != spelled else { return }
-                if next.throughAlias, !aliasFirsts.insert(spelled.prefix { $0 != "." }).inserted { return }
-                spelled = next.name
+            for spelled in spellings(of: type, from: scope) where !types.contains(spelled) {
+                types.append(spelled)
             }
         }
         let anywhere = DeclarationScope(filePath: nil, module: nil)
@@ -93,6 +85,32 @@ struct TypeAliasResolver {
         }
         if !types.contains(name) { types.append(name) }
         return types
+    }
+
+    /// `name`, written in `file`, once every typealias that it starts with is read
+    /// (`respelled(_:from:)`): `Shop.Order` for `O.Order` after `typealias O = Shop`. A module in
+    /// front stays: `Notification` in `Notification.Name` is a type that the project doesn't
+    /// declare, and can't be told from the project's own module.
+    func spelledOut(_ name: String, in file: URL?, imports: Set<String>?) -> String {
+        guard lookup != nil, name.contains(".") else { return name }
+        let scope = DeclarationScope(filePath: file?.path, module: nil, imports: imports)
+        return spellings(of: name, from: scope, droppingModule: false).last ?? name
+    }
+
+    /// `name`, then what it comes to with each first part read (`respelled(_:from:)`), however many
+    /// a chain of aliases takes (#248). The same first part read through its alias again is a cycle,
+    /// which Swift rejects: `A.Y`, `B.X.Y`, `A.Y.X.Y`. Dropping the writer's own module shortens the
+    /// name.
+    private func spellings(
+        of name: String, from scope: DeclarationScope, droppingModule: Bool = true
+    ) -> [String] {
+        var spellings = [name]
+        var aliasFirsts: Set<Substring> = []
+        while let last = spellings.last, let next = respelled(last, from: scope), next.name != last {
+            if next.throughAlias ? !aliasFirsts.insert(last.prefix { $0 != "." }).inserted : !droppingModule { break }
+            spellings.append(next.name)
+        }
+        return spellings
     }
 
     /// `name` with its first part read as Swift reads it where `scope` writes it: through the
