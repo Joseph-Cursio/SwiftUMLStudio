@@ -9,18 +9,18 @@ name: CI
 # images stop at Xcode 26.6 and Swift 6.3, and this project is developed on
 # Xcode 27 and Swift 6.4. Move both jobs to the GA image that ships Xcode 27
 # once there is one.
+#
+# Manual only: changes are checked locally before they merge (see "Checks run
+# locally" in CLAUDE.md), because jobs were often cancelled before they
+# started, with no `xcode-27` runner free. Start a run from the Actions tab or
+# with `gh workflow run CI --ref <branch>`.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
-# Cancel in-flight runs of the same workflow on the same ref so PR pushes
-# don't pile up, while letting pushes to main run to completion.
+# A newer run of the same ref replaces one still in flight.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 # `pipefail` so failures in `xcodebuild | xcbeautify` aren't masked by
 # xcbeautify's exit status. `errexit` is on by default for GitHub steps
