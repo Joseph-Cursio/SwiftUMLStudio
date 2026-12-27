@@ -175,6 +175,13 @@ do not.
   condition of an `#if`, such as `os(macOS)`, are no longer calls. In a
   pattern, a static method written like a case, as in `case State.limit():`,
   is taken for one and isn't drawn.
+- **Sequence diagrams follow calls between a nested type and its extensions**
+  (#337). A method in `Order`'s body inside `Shop` and one in
+  `extension Shop.Order` didn't find each other, and a call written
+  `Shop.Order.log()` found only the extension's. Now each is followed, also in
+  an extension written through a typealias of `Shop`. A bare call or one to
+  `self` no longer reaches the methods of other types called `Order` as well,
+  if its own type has the method.
 - **A state diagram starts at the case its property is declared with**
   (#319). With `var phase: Phase = .running` the start marker still pointed
   at the enum's first case. It does so now only if no case can be read
@@ -526,9 +533,10 @@ do not.
   defaulted parameter left out or a variadic one, so `load()` no longer
   draws the calls of `load(_:)`; a call with a trailing closure, or whose
   labels fit none, still reaches each. Still merged below the entry: a call
-  to a name same-named nested types share, which Swift tells apart by where
-  the call is written. The activity diagram now reads every file to choose,
-  as the sequence diagram does.
+  that names a type, as `Order.log()`, or a bare one to a method that its own
+  type doesn't declare, when same-named nested types share the name, which
+  Swift tells apart by where the call is written. The activity diagram now
+  reads every file to choose, as the sequence diagram does.
 - **`--entry Svc.run` reaches the type's own body through a typealias whose
   dotted target starts with another typealias or the writer's own module**
   (#239). After `typealias O = Real` and `typealias Svc = O.In`, or

@@ -477,6 +477,8 @@ The extractor analyzes each `FunctionCallExprSyntax` node found in a function bo
 
 An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`.
 
+A nested type is drawn under the name that each call has for it. If some calls say `Order` and others `Shop.Order`, the diagram has a participant for each.
+
 Calls inside free functions (not inside a type declaration) are skipped — there is no `callerType` to assign to them.
 
 ### Async Calls

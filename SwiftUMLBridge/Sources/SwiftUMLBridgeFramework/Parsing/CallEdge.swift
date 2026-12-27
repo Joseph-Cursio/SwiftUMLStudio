@@ -1,13 +1,13 @@
 /// Represents a single call relationship between a caller method and a callee method.
 public struct CallEdge: Sendable, Hashable {
     /// The type that contains the calling method.
-    public let callerType: String
+    public internal(set) var callerType: String
 
     /// The name of the calling method.
     public let callerMethod: String
 
     /// The type of the callee, or nil when the callee is unresolved.
-    public let calleeType: String?
+    public internal(set) var calleeType: String?
 
     /// The name of the called method.
     public let calleeMethod: String
@@ -36,6 +36,24 @@ public struct CallEdge: Sendable, Hashable {
     /// The type local to a body that the callee is a member of, when the call is to `self` in
     /// such a type's member, or names such a type where it is declared.
     var calleeLocalType: String?
+
+    /// Every type around the call, as `CallBody.path` has them. A type local to a body has its own
+    /// there, though a call in its initializer has that body as `callerBody`.
+    var callerPath: String?
+
+    /// Whether the call is drawn as one to the type around it: by a bare name, `.name`, `self` or
+    /// `Self`.
+    var isToSelf = false
+
+    /// Whether the call starts with a dot, as `.make()`. It goes to the type that is expected there,
+    /// which can be another than the one around it.
+    var isImplicitMember = false
+
+    /// The whole names (`CallBody.wholePath`) that the callee's type can have, in the order Swift
+    /// looks them up: `Order` written in a member of `Shop.Cart` is `Shop.Cart.Order`,
+    /// `Shop.Order` or `Order` (#337). A type that Swift finds in another way, as through a
+    /// superclass, isn't among them.
+    var calleePaths: [String] = []
 
     /// The call's argument labels, `_` for none, which tell the overload it calls; `nil` when
     /// they cannot, as with a trailing closure.

@@ -34,6 +34,11 @@ final class CallGraphExtractor: TypeStackVisitor {
     private var awaitedExpressions: Set<SyntaxIdentifier> = []
     /// The file being read, which with a position tells one declaration from every other.
     private var file: URL?
+    /// The name of a type with the typealias that it starts with read
+    /// (`TypeAliasResolver.spelledOut`). The name itself by default.
+    private var spellOut: (String) -> String = \.self
+    /// The type's name as the last call to a type by its name has it, before typealiases are followed.
+    private var writtenCallee = ""
 
     // MARK: - Function declarations (push/pop methodStack)
 
@@ -48,6 +53,7 @@ final class CallGraphExtractor: TypeStackVisitor {
             if isNameable { methods.insert("\(typeName).\(methodName)") }
             bodies.append(CallBody(
                 file: file, offset: offset, type: typeName, path: typeStack.joined(separator: "."),
+                wholePath: spellOut(typeStack.joined(separator: ".")),
                 depth: typeStack.count, method: methodName,
                 parameters: node.signature.parameterClause.parameters.map {
                     CallParameter(
@@ -139,13 +145,30 @@ final class CallGraphExtractor: TypeStackVisitor {
         let isAsync = awaitedCalls.contains(node.id)
         var edge = resolveCallee(node: node, callerType: callerType, callerMethod: callerMethod, isAsync: isAsync)
         edge.callerBody = bodyStack.last
+        edge.callerPath = typeStack.joined(separator: ".")
         edge.isAsyncIfDeclared = !onlyAwaitedCalls.contains(node.id) && isCovered(node)
         if node.trailingClosure == nil, node.additionalTrailingClosures.isEmpty {
             edge.argumentLabels = node.arguments.map { $0.label?.canonicalName ?? "_" }
         }
-        if !edge.isUnresolved { locateCallee(of: &edge, at: node) }
+        if !edge.isUnresolved {
+            edge.isToSelf = edge.calleeType == callerType && isSelfCall(node.calledExpression)
+            edge.isImplicitMember = node.firstToken(viewMode: .sourceAccurate)?.tokenKind == .period
+            edge.calleePaths = calleePaths(of: edge)
+            locateCallee(of: &edge, at: node)
+        }
         edges.append(edge)
         return .visitChildren
+    }
+
+    /// The whole names the type that `edge` calls can have. A name is looked up in each type written
+    /// around the call, innermost first. `extension Shop.Order` is one type there, so `Shop`'s other
+    /// types aren't seen in it by their last name alone (#337).
+    private func calleePaths(of edge: CallEdge) -> [String] {
+        guard !edge.isToSelf else { return [spellOut(typeStack.joined(separator: "."))] }
+        guard let name = edge.calleeType else { return [] }
+        let around = typeStack.indices.reversed().map { typeStack[...$0].joined(separator: ".") }
+        // What a typealias stands for isn't looked up from here again.
+        return around.map { "\(spellOut($0)).\(writtenCallee)" } + [name, spellOut(name)]
     }
 
     /// Which body a resolved call reaches, where the name alone cannot say (#235). A bare call
@@ -162,7 +185,7 @@ final class CallGraphExtractor: TypeStackVisitor {
                 return
             }
         }
-        if edge.calleeType == edge.callerType, isSelfCall(called) {
+        if edge.isToSelf {
             edge.calleeLocalType = localTypeIdentifier(around: node)
         } else if let calleeType = edge.calleeType, let local = node.localType(named: calleeType) {
             edge.calleeLocalType = CallBody.identifier(
@@ -253,7 +276,9 @@ final class CallGraphExtractor: TypeStackVisitor {
                 ?? (base.isMemberPath ? base.singleLineDescription : nil),
               name.first?.isUppercase == true else { return nil }
         // `Alias.make()` calls into the aliased type (#125).
-        return resolveTypeName(name.hasPrefix("Self.") ? callerType + name.dropFirst("Self".count) : name)
+        let written = name.hasPrefix("Self.") ? callerType + name.dropFirst("Self".count) : name
+        writtenCallee = written
+        return resolveTypeName(written)
     }
 
     // MARK: - Static factory
@@ -279,6 +304,7 @@ final class CallGraphExtractor: TypeStackVisitor {
             extractor.file = file
             let imports = ImportExtractor.importedModules(in: sourceFile)
             extractor.resolveTypeName = { aliases.resolve($0, in: file, imports: imports) }
+            extractor.spellOut = { aliases.spelledOut($0, in: file, imports: imports) }
             extractor.walk(sourceFile)
             return ExtractionResult(
                 edges: extractor.edges, methods: Array(extractor.methods).sorted(), bodies: extractor.bodies
