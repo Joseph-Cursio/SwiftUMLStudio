@@ -4,13 +4,16 @@ import SwiftSyntax
 /// Walks a parsed Swift source file and extracts static call edges from function bodies.
 ///
 /// Resolved callee types:
-/// - `self.method()` → same type as caller
-/// - `TypeName.method()` (uppercase receiver) → treat as type name
+/// - `self.method()` and `Self.method()` → same type as caller
+/// - `TypeName.method()` (uppercase receiver) and `TypeName().method()` → treat as type name
 /// - `bareMethod()` → same type as caller
 ///
 /// Unresolved:
 /// - `variable.method()` (lowercase receiver) → `isUnresolved = true`, `calleeType = nil`
-/// - Closures or complex expressions → `isUnresolved = true`
+/// - `TypeName.make().method()`, `TypeName.all[0].method()`, closures or other complex
+///   expressions → `isUnresolved = true`
+///
+/// Not calls: an enum case in a pattern, and the condition of an `#if`.
 final class CallGraphExtractor: TypeStackVisitor {
     private var edges: [CallEdge] = []
     private var methods: Set<String> = []
@@ -18,6 +21,8 @@ final class CallGraphExtractor: TypeStackVisitor {
     private var methodStack: [String] = []
     /// The `CallBody.identifier` of each function `methodStack` names.
     private var bodyStack: [String] = []
+    /// The enum cases in the patterns read so far, which are written like calls.
+    private var casePatterns: Set<SyntaxIdentifier> = []
     /// The file being read, which with a position tells one declaration from every other.
     private var file: URL?
 
@@ -60,11 +65,25 @@ final class CallGraphExtractor: TypeStackVisitor {
         return CallBody.identifier(file: file, offset: type.positionAfterSkippingLeadingTrivia.utf8Offset)
     }
 
+    // MARK: - Not calls
+
+    /// `case .failed(let code)` calls no `failed()` (#336).
+    override func visit(_ node: ExpressionPatternSyntax) -> SyntaxVisitorContinueKind {
+        casePatterns.formUnion(node.casePatterns.map(\.id))
+        return .visitChildren
+    }
+
+    /// The condition of an `#if`, as in `os(macOS)`, is a question to the compiler (#336).
+    override func visit(_ node: IfConfigClauseSyntax) -> SyntaxVisitorContinueKind {
+        if let elements = node.elements { walk(elements) }
+        return .skipChildren
+    }
+
     // MARK: - Function calls
 
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-        guard let callerType = typeStack.last,
-              let callerMethod = methodStack.last else { return .visitChildren }
+        guard let callerType = typeStack.last, let callerMethod = methodStack.last,
+              !casePatterns.contains(node.id) else { return .visitChildren }
 
         let isAsync = node.parent?.as(AwaitExprSyntax.self) != nil
         var edge = resolveCallee(node: node, callerType: callerType, callerMethod: callerMethod, isAsync: isAsync)
@@ -100,13 +119,13 @@ final class CallGraphExtractor: TypeStackVisitor {
         }
     }
 
-    /// Whether `called` calls into `self`: a bare name, `.name`, `self.name` or `self().name`.
+    /// Whether `called` calls into the type around it: a bare name, `.name`, `self.name`,
+    /// `self().name`, or the same with `Self`.
     private func isSelfCall(_ called: ExprSyntax) -> Bool {
         if called.is(DeclReferenceExprSyntax.self) { return true }
         guard let member = called.as(MemberAccessExprSyntax.self) else { return false }
         guard let base = member.base else { return true }
-        let receiver = base.as(FunctionCallExprSyntax.self)?.calledExpression ?? base
-        return receiver.as(DeclReferenceExprSyntax.self)?.baseName.expressionName == "self"
+        return (base.instantiatedType ?? base).isSelf
     }
 
     // MARK: - Resolution
@@ -156,32 +175,33 @@ final class CallGraphExtractor: TypeStackVisitor {
                 isAsync: isAsync, isUnresolved: false
             )
         }
+        let calleeType = receiverType(of: base, callerType: callerType)
+        return CallEdge(
+            callerType: callerType, callerMethod: callerMethod,
+            calleeType: calleeType, calleeMethod: methodName,
+            isAsync: isAsync, isUnresolved: calleeType == nil
+        )
+    }
+
+    /// The type a call to a member of `base` goes to, or `nil` when `base` is a value whose type
+    /// cannot be told.
+    private func receiverType(of base: ExprSyntax, callerType: String) -> String? {
+        let receiver = base.instantiatedType ?? base
+        // `self.refresh()`, or `self().refresh()` through `callAsFunction`. `Self` is the type
+        // around the call as well (#336).
+        if receiver.isSelf { return callerType }
         // A type written as the receiver, or as what makes it, is named as an extension of it is
         // listed: `Foo<Int>.make()`, `Outer<Int>.Inner.make()`, `[Int].make()` and `Foo<Int>().run()`
         // call into `Foo`, `Outer.Inner`, `Array` and `Foo` (#66). Each name in it reads as Swift
         // reads it, so `` `Plain`.make() `` calls into `Plain` (#123).
-        let called = base.as(FunctionCallExprSyntax.self)?.calledExpression
-        let baseText: String
-        if let typeName = (called ?? base).typeReferenceName {
-            baseText = typeName
-        } else if let declRef = called?.as(DeclReferenceExprSyntax.self) {
-            baseText = declRef.baseName.canonicalName
-        } else {
-            baseText = base.singleLineDescription
-        }
-        // `self.refresh()`, or `self().refresh()` through `callAsFunction`. Told from the token, so
-        // a comment beside it does not count and `` `self` `` is `self` as well, though
-        // `canonicalName` keeps its backticks.
-        let isSelf = (called ?? base).as(DeclReferenceExprSyntax.self)?.baseName.expressionName == "self"
+        //
+        // `Store.shared` is read as a type too. What a call or a subscript gives, as in
+        // `Store.make()` and `Store.all[0]`, is a value, though its text starts the same way (#336).
+        guard let name = receiver.typeReferenceName ?? base.pathFromSelf
+                ?? (base.isMemberPath ? base.singleLineDescription : nil),
+              name.first?.isUppercase == true else { return nil }
         // `Alias.make()` calls into the aliased type (#125).
-        let resolvedType: String? = isSelf ? callerType
-            : baseText.first?.isUppercase == true ? resolveTypeName(baseText) : nil
-        let unresolved = resolvedType == nil && !isSelf
-        return CallEdge(
-            callerType: callerType, callerMethod: callerMethod,
-            calleeType: resolvedType, calleeMethod: methodName,
-            isAsync: isAsync, isUnresolved: unresolved
-        )
+        return resolveTypeName(name.hasPrefix("Self.") ? callerType + name.dropFirst("Self".count) : name)
     }
 
     // MARK: - Static factory
@@ -261,5 +281,42 @@ final class CallGraphExtractor: TypeStackVisitor {
     /// `Keyed.default` is `` Keyed.`default` ``, as a call written `self.default()` names it (#130).
     static func listedEntryPoint(type: String, method: String) -> (type: String, method: String) {
         (type.canonicalDottedName, method.canonicalMemberIdentifier)
+    }
+}
+
+private extension ExprSyntax {
+    /// Whether this is `self` or `Self`. Told from the token, so a comment beside it does not count
+    /// and `` `self` `` is `self` as well, though `canonicalName` keeps its backticks.
+    var isSelf: Bool {
+        let name = self.as(DeclReferenceExprSyntax.self)?.baseName.expressionName
+        return name == "self" || name == "Self"
+    }
+
+    /// What `Foo()`, `Foo.init()` and `self()` make a value from: `Foo` and `self`. `nil` for a
+    /// call of any other member, whose result can be of any type.
+    var instantiatedType: ExprSyntax? {
+        guard let called = self.as(FunctionCallExprSyntax.self)?.calledExpression else { return nil }
+        if let member = called.as(MemberAccessExprSyntax.self), member.namesInitializer { return member.base }
+        return called.isSelf || called.typeReferenceName != nil ? called : nil
+    }
+
+    /// `Self.shared` for a path of names from `Self`, without the spaces and comments in it.
+    var pathFromSelf: String? {
+        if let reference = self.as(DeclReferenceExprSyntax.self) {
+            return reference.baseName.expressionName == "Self" ? "Self" : nil
+        }
+        guard let member = self.as(MemberAccessExprSyntax.self),
+              let path = member.base?.pathFromSelf else { return nil }
+        return path + "." + member.declName.baseName.canonicalName
+    }
+
+    /// Whether this is only names with dots between them, as `Store.shared` and `Box<Int>.shared` are.
+    var isMemberPath: Bool {
+        switch self.as(ExprSyntaxEnum.self) {
+        case .declReferenceExpr: true
+        case .genericSpecializationExpr(let specialized): specialized.expression.isMemberPath
+        case .memberAccessExpr(let member): member.base?.isMemberPath == true
+        default: false
+        }
     }
 }

@@ -462,11 +462,14 @@ The extractor analyzes each `FunctionCallExprSyntax` node found in a function bo
 
 | Call pattern | Resolution |
 |---|---|
-| `self.method()` | Resolved — same type as caller |
-| `TypeName.method()` (uppercase first letter) | Resolved — `TypeName` |
+| `self.method()`, `Self.method()` | Resolved — same type as caller |
+| `TypeName.method()` (uppercase first letter), `TypeName().method()` | Resolved — `TypeName` |
 | `bareMethod()` (no receiver) | Resolved — same type as caller |
 | `variable.method()` (lowercase first letter) | Unresolved — emitted as a note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | Unresolved — emitted as a note |
 | Closure call or complex expression | Unresolved — emitted as a note |
+
+An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`.
 
 Calls inside free functions (not inside a type declaration) are skipped — there is no `callerType` to assign to them.
 
@@ -1052,7 +1055,7 @@ A few things render differently between PlantUML and Mermaid:
 
 **Macros parsed as their underlying type in class diagrams.** `@Observable`, `@Bindable`, and similar attribute macros expand to their synthesized type (class/struct), not as `source.lang.swift.decl.macro`.
 
-**Sequence diagram: variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved. These calls appear as notes (`Unresolved: doWork()`) and are not expanded further. Only `self.x()`, `TypeName.x()`, and bare `x()` calls are resolved.
+**Sequence diagram: variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved. These calls appear as notes (`Unresolved: doWork()`) and are not expanded further. Only `self.x()`, `Self.x()`, `TypeName.x()`, `TypeName().x()` and bare `x()` calls are resolved.
 
 **Sequence diagram: entry point must exist.** If no function matches `TypeName.methodName` exactly in the parsed sources, the diagram is empty.
 

@@ -250,11 +250,14 @@ swiftumlbridge sequence [<paths>...] --entry Type.method [options]
 
 | Call pattern | Resolved as |
 |---|---|
-| `self.method()` | Same type as caller |
-| `TypeName.method()` (uppercase receiver) | `TypeName` |
+| `self.method()`, `Self.method()` | Same type as caller |
+| `TypeName.method()` (uppercase receiver), `TypeName().method()` | `TypeName` |
 | `bareMethod()` (no receiver) | Same type as caller |
 | `variable.method()` (lowercase receiver) | Unresolved — emitted as a note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | Unresolved — emitted as a note |
 | Closure / complex expression call | Unresolved — emitted as a note |
+
+An enum case in a pattern and the condition of an `#if` aren't calls: see [Call resolution](#call-resolution).
 
 Unresolved calls appear in the diagram as notes rather than arrows and are not expanded further during traversal.
 
@@ -907,11 +910,14 @@ The sequence extractor uses SwiftSyntax to walk function bodies. Only statically
 
 | Source pattern | Resolved? | calleeType |
 |---|---|---|
-| `self.method()` | Yes | same as caller |
-| `TypeName.method()` (uppercase) | Yes | `TypeName` |
+| `self.method()`, `Self.method()` | Yes | same as caller |
+| `TypeName.method()` (uppercase), `TypeName().method()` | Yes | `TypeName` |
 | `bareMethod()` | Yes | same as caller |
 | `variable.method()` (lowercase) | No | `nil` — emitted as note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | No | `nil` — emitted as note |
 | `{ }()` or complex expression | No | `nil` — emitted as note |
+
+An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`. In a pattern, `.name()` and `Type.name()`, with or without values, are taken for enum cases, so a call to a static method written that way isn't drawn.
 
 #### Sequence diagram limitations
 
