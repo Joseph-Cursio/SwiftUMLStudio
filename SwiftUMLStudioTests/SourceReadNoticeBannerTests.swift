@@ -1,14 +1,20 @@
 import Foundation
+import SwiftUMLBridgeFramework
 @testable import SwiftUMLStudio
 import Testing
 
-/// A file with `[` nested past the parsers' limit is drawn with those brackets read as spaces, so
-/// the banner is the only sign in Studio that it was not read as written (#148).
+/// A file with `[` nested past the parsers' limit is drawn with those brackets read as spaces
+/// (#148), and one nested too deep to follow is drawn only up to there (#307), so the banner is the
+/// only sign in Studio that it was not read as written.
 @Suite("SourceReadNoticeBanner")
 @MainActor
 struct SourceReadNoticeBannerTests {
     static let notice = "/Users/me/Grid.swift:2:25: a `[` nested more than 10 deep in other `[`. It and each such "
         + "`[` after it in the file were read as spaces, with their `]`, as each one doubles the time a parse takes"
+
+    static let unreadNotice = "/Users/me/Deep.swift:7:523: code nested more than 256 levels deep, counting each `(`, "
+        + "`[`, `{`, generic `<` and `#if` around it. The rest of the file, from here on, was not read as "
+        + "code, so the types, calls and imports in it are missing from the diagram"
 
     @Test("a notice names its file, line and column")
     func place() throws {
@@ -27,20 +33,44 @@ struct SourceReadNoticeBannerTests {
     @Test("a notice without a place is not shown")
     func noPlace() {
         #expect(SourceReadNoticeBanner.Place(notice: "something else") == nil)
-        #expect(SourceReadNoticeBanner.places(for: ["something else"], isGenerating: false) == nil)
+        #expect(SourceReadNoticeBanner.places(
+            for: ["something else"], of: .bracketsReadAsSpaces, isGenerating: false
+        ) == nil)
     }
 
     @Test("no banner while generating or with no notices")
     func hidden() {
-        #expect(SourceReadNoticeBanner.places(for: [Self.notice], isGenerating: true) == nil)
-        #expect(SourceReadNoticeBanner.places(for: [], isGenerating: false) == nil)
-        #expect(SourceReadNoticeBanner.places(for: [Self.notice], isGenerating: false)?.count == 1)
+        func places(_ notices: [String], isGenerating: Bool) -> [SourceReadNoticeBanner.Place]? {
+            SourceReadNoticeBanner.places(for: notices, of: .bracketsReadAsSpaces, isGenerating: isGenerating)
+        }
+        #expect(places([Self.notice], isGenerating: true) == nil)
+        #expect(places([], isGenerating: false) == nil)
+        #expect(places([Self.notice], isGenerating: false)?.count == 1)
     }
 
-    @Test("the text says what was read as spaces and that the rest was read")
-    func text() {
-        #expect(SourceReadNoticeBanner.headline == "Deeply nested brackets read as spaces")
-        #expect(SourceReadNoticeBanner.detail.contains("was read as a space"))
-        #expect(SourceReadNoticeBanner.detail.contains("The rest of the file was read"))
+    /// The two say opposite things about the rest of the file, so neither may list the other's.
+    @Test("each kind of notice has its own places")
+    func placesByKind() {
+        let notices = [Self.notice, Self.unreadNotice]
+        #expect(SourceReadNoticeBanner.places(for: notices, of: .bracketsReadAsSpaces, isGenerating: false)?
+            .map(\.label) == ["Grid.swift, line 2, column 25"])
+        #expect(SourceReadNoticeBanner.places(for: notices, of: .restOfFileUnread, isGenerating: false)?
+            .map(\.label) == ["Deep.swift, line 7, column 523"])
+    }
+
+    @Test("the text says what was read as spaces and what can look different")
+    func bracketsText() {
+        let headline = SourceReadNoticeBanner.headline(for: .bracketsReadAsSpaces)
+        #expect(headline == "Deeply nested brackets read as spaces")
+        let detail = SourceReadNoticeBanner.detail(for: .bracketsReadAsSpaces)
+        #expect(detail.contains("was read as a space"))
+        #expect(detail.contains("a call written that deep can be missing"))
+    }
+
+    @Test("the text says the rest of a file nested too deep was not read")
+    func unreadText() {
+        let headline = SourceReadNoticeBanner.headline(for: .restOfFileUnread)
+        #expect(headline == "Part of a file is missing from this diagram")
+        #expect(SourceReadNoticeBanner.detail(for: .restOfFileUnread).contains("was not read"))
     }
 }

@@ -24,7 +24,7 @@ enum ParsingStack {
 
     /// How deep SwiftParser follows nesting before it reads the rest of the file as unexpected
     /// tokens, so that nothing after that point is seen: its release default, in debug builds
-    /// too. Each `(`, `[`, `{` and `#if` it is inside counts as a level. Debug builds' own default
+    /// too. Each `(`, `[`, `{`, generic `<` and `#if` it is inside counts as a level. Debug builds' own default
     /// of 20 dropped the rest of a file 20 levels in, so `swift run`, `swift test` and a Debug
     /// Studio read less than a release build. A debug build's parser needs about 26 KB of stack a
     /// level, so 256 levels fit in `size`.
@@ -38,8 +38,9 @@ enum ParsingStack {
     }
 
     /// `source` parsed as a Swift file, as deep as `maximumNestingLevel`, with a chain of `[`
-    /// nested past `NestedSquareBrackets.limit` cut short, so the parse ends (#148). `file`, where
-    /// the source was read from, names it in the notice that records the cut. Call it inside `run`.
+    /// nested past `NestedSquareBrackets.limit` cut short, so the parse ends (#148). A source nested
+    /// past `maximumNestingLevel` is read only up to there (#307). `file`, where the source was read
+    /// from, names it in the notice that records either. Call it inside `run`.
     /// For a cancelled caller (`callerIsCancelled`) it parses nothing, so every extractor finds
     /// nothing and a replaced Studio generation ends after reading its files, not parsing them:
     /// its result is dropped anyway (#236).
@@ -49,7 +50,24 @@ enum ParsingStack {
             return SourceFileSyntax.parse(from: &empty)
         }
         var parser = Parser(NestedSquareBrackets.readable(source, file: file), maximumNestingLevel: maximumNestingLevel)
-        return SourceFileSyntax.parse(from: &parser)
+        let sourceFile = SourceFileSyntax.parse(from: &parser)
+        if let offset = unreadOffset(in: sourceFile) {
+            SourceReadNotices.record(.restOfFileUnread, file: file, source: source, offset: offset)
+        }
+        return sourceFile
+    }
+
+    /// The UTF-8 offset at which SwiftParser gave up following the nesting of `sourceFile`, or `nil`
+    /// when it read the whole file. It marks the node that holds the unread tokens, and so each node
+    /// around that one. The offset is the same in the source as written, as
+    /// `NestedSquareBrackets.readable` keeps every offset.
+    private static func unreadOffset(in sourceFile: SourceFileSyntax) -> Int? {
+        guard sourceFile.hasMaximumNestingLevelOverflow else { return nil }
+        var node = Syntax(sourceFile)
+        while let child = node.children(viewMode: .all).first(where: \.hasMaximumNestingLevelOverflow) {
+            node = child
+        }
+        return node.positionAfterSkippingLeadingTrivia.utf8Offset
     }
 
     /// The result of `body`, run on a thread with a stack of `size` bytes, or on this thread when

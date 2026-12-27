@@ -36,6 +36,7 @@ extension DiagramViewModel {
         default:
             entryPointsTask?.cancel()
             stateMachinesTask?.cancel()
+            scanReadNotices = []
         }
     }
 
@@ -47,6 +48,7 @@ extension DiagramViewModel {
     /// (`ParsingStack.parse`). With nothing selected the list empties at once.
     func refreshEntryPoints() {
         entryPointsTask?.cancel()
+        scanReadNotices = []
         guard !selectedPaths.isEmpty else {
             entryPointsTask = nil
             availableEntryPoints = []
@@ -55,8 +57,9 @@ extension DiagramViewModel {
         let paths = selectedPaths
         let generator = sequenceGenerator
         entryPointsTask = Task {
-            let found = await cancellableDetached { generator.findEntryPoints(for: paths) }
+            let (found, notices) = await Self.collectingNotices { generator.findEntryPoints(for: paths) }
             guard !Task.isCancelled, selectedPaths == paths else { return }
+            scanReadNotices = notices
             availableEntryPoints = found
         }
     }
@@ -67,6 +70,7 @@ extension DiagramViewModel {
     /// to the first one; a dropped result leaves it alone.
     func refreshStateMachines() {
         stateMachinesTask?.cancel()
+        scanReadNotices = []
         guard !selectedPaths.isEmpty else {
             stateMachinesTask = nil
             availableStateMachines = []
@@ -75,8 +79,9 @@ extension DiagramViewModel {
         let paths = selectedPaths
         let generator = stateGenerator
         stateMachinesTask = Task {
-            let found = await cancellableDetached { generator.findCandidates(for: paths) }
+            let (found, notices) = await Self.collectingNotices { generator.findCandidates(for: paths) }
             guard !Task.isCancelled, selectedPaths == paths else { return }
+            scanReadNotices = notices
             availableStateMachines = found
             let identifiers = found.map(\.identifier)
             if !identifiers.contains(stateIdentifier) {

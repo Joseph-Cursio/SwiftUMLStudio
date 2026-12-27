@@ -107,6 +107,12 @@ The file at that line has a chain of `[`, each inside the one before, more than 
 
 To keep a type's full text, write it with fewer levels, for example through a `typealias` for an inner level.
 
+### `warning: …: code nested more than 256 levels deep` on stderr
+
+The file has code inside more than 256 levels of `(`, `[`, `{`, generic `<` and `#if` at that line and column. SwiftParser stops following nesting there and reads nothing more of the file, so every type, call and import after that point is missing from the diagram. What came before it is drawn. A file nested this deep is usually generated.
+
+To have the rest read, move the deeply nested code to the end of the file or into a file of its own, or split the expression up. In 1.2.0, the rest of the file is left out without a warning. In 1.1.0 and earlier, the command can crash on such a file.
+
 ### A diagram never appears for a file with deeply nested arrays
 
 In 1.1.0, a file with a chain of `[`, each inside the one before, such as `[[[…[1]…]]]`, takes time that doubles with each `[` in `classdiagram`, `deps --types`, `sequence` and `component`, where SourceKit reads the file: about 2 s at 24 levels, and minutes past 30. Nothing is printed while it runs. Leave that file out of the paths you pass, or upgrade.

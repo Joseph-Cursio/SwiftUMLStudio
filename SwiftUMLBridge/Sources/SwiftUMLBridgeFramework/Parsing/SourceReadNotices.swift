@@ -22,8 +22,9 @@ public final class SourceReadNoticeCollector: Sendable {
     }
 }
 
-/// What the parsers were not given as written, for the CLI to print and an app to show: so far,
-/// a chain of `[` cut short so that its parse ends (#148). Each notice is also logged as a warning.
+/// What the parsers did not read as written, for the CLI to print and an app to show: a chain of
+/// `[` cut short so that its parse ends (#148), or the rest of a file after code nested too deep
+/// to follow (#307). `Kind` tells them apart. Each notice is also logged as a warning.
 ///
 /// A run that binds a `collector` gets the notices its own parses find, and no other run's: Studio
 /// binds one for each generation, so two windows generating at once each show their own. Without

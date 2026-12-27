@@ -49,11 +49,14 @@ final class DiagramViewModel {
     /// Set when SwiftData could not save a history or snapshot change, which would
     /// otherwise be lost without a word on the next launch.
     var saveError: String?
-    /// What the parsers were not given as written in the selected files, as the framework's
-    /// `SourceReadNotices` records it for this view model's latest generation: so far, `[` nested
-    /// too deep to parse in time (#148). Cleared when a generation starts and filled when it
-    /// finishes.
+    /// What the parsers did not read as written in the selected files, as the framework's
+    /// `SourceReadNotices` records it for this view model's latest generation: `[` nested too deep
+    /// to parse in time (#148), or the rest of a file after code nested too deep to follow (#307).
+    /// Cleared when a generation starts and filled when it finishes.
     var sourceReadNotices: [String] = []
+    /// The same, from the latest scan for entry points or state machines. A scan that finds nothing
+    /// leaves nothing to generate, so its notices are the only word on code it could not read (#307).
+    var scanReadNotices: [String] = []
     var diagramFormat: DiagramFormat = DiagramViewModel.buildDefaultFormat
     var diagramMode: DiagramMode = .classDiagram
     var entryPoint: String = ""

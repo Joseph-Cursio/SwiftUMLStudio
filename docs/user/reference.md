@@ -105,6 +105,12 @@ The default subcommand is `classdiagram`. Running `swiftumlbridge` with no verb 
 warning: Sources/Grid.swift:2:25: a `[` nested more than 10 deep in other `[`. It and each such `[` after it in the file were read as spaces, with their `]`, as each one doubles the time a parse takes
 ```
 
+**Code nested more than 256 levels deep.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` around a piece of code. Past that it reads nothing more of the file as code, so no type, call or import that follows is in any diagram, and what came before is drawn. When the code nested that deep is itself a type, the unread text can show up as part of that type. A generic `<` counts as a level, but a chain of `<` alone is read whole: reading stops only at another kind of nesting inside it. Every subcommand then writes one line for each such file, in the same way, with the line and column where reading stopped:
+
+```
+warning: Sources/Table.swift:2:523: code nested more than 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` around it. The rest of the file, from here on, was not read as code, so the types, calls and imports in it are missing from the diagram
+```
+
 ---
 
 ### Formats by Subcommand
@@ -2418,13 +2424,21 @@ Subsystem: `name.JosephCursio.SwiftUMLBridge`
 public enum SourceReadNotices
 ```
 
-What the parsers were not given as written: so far, each file whose `[` nested more than 10 deep were read as spaces (see [Root Command](#root-command)). Each notice is one line, `<file>:<line>:<column>: <what was done>`. A file read by several passes gives one notice, and each is also logged through `BridgeLogger` as a warning.
+What the parsers did not read as written: each file whose `[` nested more than 10 deep were read as spaces, and each whose rest was not read after code nested more than 256 levels deep (see [Root Command](#root-command)). Each notice is one line, `<file>:<line>:<column>: <what was done>`. A file read by several passes gives one notice, and each is also logged through `BridgeLogger` as a warning.
 
 A run that binds `collector` gets the notices its own parses find, and no other run's, so two runs at once (two Studio windows) each get their own. A parse on the Bridge's big-stack parsing thread records into the caller's collector too. A detached task takes no task-locals from the task that starts it, so bind the collector inside it. Without a collector, the notices are kept for the whole process until `drain()`, which is how the CLI reads them.
 
 ```swift
 @TaskLocal static var collector: SourceReadNoticeCollector?   // where the current task's notices go
 static func drain() -> [String]   // the notices recorded with no collector since the last call, in the order found; clears them
+```
+
+```swift
+public enum Kind: CaseIterable, Sendable {   // SourceReadNotices.Kind
+    case restOfFileUnread       // nothing from the notice's place to the end of the file was read
+    case bracketsReadAsSpaces   // the `[` nested more than 10 deep were read as spaces
+    public init?(notice: String)   // the kind of one of the notices, or nil for other text
+}
 ```
 
 ```swift
