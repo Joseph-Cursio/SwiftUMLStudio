@@ -55,6 +55,8 @@ struct CallBody: Sendable, Hashable {
     let method: String
     /// Its parameters, which tell the overload a call means.
     let parameters: [CallParameter]
+    /// Whether it is declared `async`.
+    let isAsync: Bool
     /// Whether `Type.method` can name it from outside a body: a member, of a type that is not
     /// local to a body. Only such a body can be an entry, or be reached by a call through its name.
     let isNameable: Bool

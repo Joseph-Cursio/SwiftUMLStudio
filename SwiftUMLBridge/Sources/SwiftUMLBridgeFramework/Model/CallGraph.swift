@@ -37,7 +37,8 @@ public struct CallGraph: Sendable {
     }
 
     /// The edges reachable from `entry`, each followed into the bodies its call can reach
-    /// (`callees(of:)`), not every body filed under the name it calls.
+    /// (`callees(of:)`), not every body filed under the name it calls. Each is
+    /// asynchronous or not as `declared(_:reaching:)` says.
     func traverse(from entry: CallBody, maxDepth: Int) -> [CallEdge] {
         var written: [String: [CallEdge]] = [:]
         for edge in edges {
@@ -49,9 +50,28 @@ public struct CallGraph: Sendable {
             byIdentifier[body.identifier] = byIdentifier[body.identifier] ?? body
             byName["\(body.type).\(body.method)", default: []].append(body)
         }
-        return breadthFirst(from: entry.identifier, maxDepth: maxDepth) { written[$0] ?? [] } callees: { edge in
+        return breadthFirst(from: entry.identifier, maxDepth: maxDepth) { caller in
+            (written[caller] ?? []).map { edge in
+                guard edge.isAsyncIfDeclared else { return edge }
+                return Self.declared(edge, reaching: callees(of: edge, byIdentifier: byIdentifier, byName: byName))
+            }
+        } callees: { edge in
             callees(of: edge, byIdentifier: byIdentifier, byName: byName).map(\.identifier)
         }
+    }
+
+    /// `edge`, which an `await` covers, as asynchronous if every one of `bodies` is declared `async`.
+    /// It is synchronous if none is and it stays in its type: a call into an actor from outside is
+    /// asynchronous without being declared so. Otherwise, as for overloads of both kinds, it is left
+    /// as the syntax has it (#338).
+    private static func declared(_ edge: CallEdge, reaching bodies: [CallBody]) -> CallEdge {
+        var edge = edge
+        if !bodies.isEmpty, bodies.allSatisfy(\.isAsync) {
+            edge.isAsync = true
+        } else if !bodies.isEmpty, !bodies.contains(where: \.isAsync), edge.calleeType == edge.callerType {
+            edge.isAsync = false
+        }
+        return edge
     }
 
     /// The bodies a resolved call can reach: the function local to a body it names, or else the

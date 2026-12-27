@@ -12,8 +12,9 @@ public struct CallEdge: Sendable, Hashable {
     /// The name of the called method.
     public let calleeMethod: String
 
-    /// Whether the call is wrapped in an `await` expression.
-    public let isAsync: Bool
+    /// Whether the call is asynchronous: an `await` or an `async let` is applied to it, or covers it
+    /// and its method is declared `async`.
+    public internal(set) var isAsync: Bool
 
     /// Whether the callee could not be statically resolved (variable receiver, closure, etc.)
     public let isUnresolved: Bool
@@ -22,6 +23,11 @@ public struct CallEdge: Sendable, Hashable {
     /// bodies filed under `callerType.callerMethod` (#235). `nil` for an edge made with `init`,
     /// which is followed by name alone.
     var callerBody: String?
+
+    /// Whether an `await` or an `async let` covers the call but may be for another part of the
+    /// expression, as for `total()` in `await save(total())` and `items()` in `await items().count`.
+    /// Then `isAsync` is a guess, and how the method is declared decides (#338).
+    var isAsyncIfDeclared = false
 
     /// The function local to a body that the call names, when one is declared where the call can
     /// see it: Swift calls it, not the member of that name.

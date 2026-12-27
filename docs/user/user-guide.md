@@ -475,7 +475,7 @@ Calls inside free functions (not inside a type declaration) are skipped — ther
 
 ### Async Calls
 
-When a call expression is wrapped in `await`, it is marked `isAsync = true` and rendered with a distinct arrow:
+A call that `await` is applied to, or that is the value of an `async let`, is marked `isAsync = true` and rendered with a distinct arrow:
 
 | Format | Sync arrow | Async arrow |
 |---|---|---|
@@ -486,9 +486,12 @@ When a call expression is wrapped in `await`, it is marked `isAsync = true` and 
 // Source — detected as async
 func process() async {
     await self.flush()       // isAsync = true
+    async let size = count() // isAsync = true
     self.log("done")         // isAsync = false
 }
 ```
+
+Any other call that the `await` covers, such as `total()` in `await save(total())`, is asynchronous if its method has a body in the source and is declared `async`. See [`await` detection](reference.md#sequence) for the details.
 
 ### Unresolved Calls
 
@@ -1051,7 +1054,7 @@ A few things render differently between PlantUML and Mermaid:
 
 **Actors appear as classes.** SourceKit 6.3 on macOS 26 reports `actor` declarations with kind `source.lang.swift.decl.class`. Actors are included in class diagrams but show the `<<class>>` stereotype instead of `<<actor>>`. The internal `ElementKind.actor` case is ready for when SourceKit is updated.
 
-**`async` and `throws` labels are not shown in class diagrams.** SourceKit's `key.typename` field is the method return type, not the full signature. Class diagram member labels do not include `async` or `throws` annotations. Note: the sequence diagram extractor _does_ correctly detect `await`-wrapped calls using SwiftSyntax, so async calls are distinguished in sequence diagrams.
+**`async` and `throws` labels are not shown in class diagrams.** SourceKit's `key.typename` field is the method return type, not the full signature. Class diagram member labels do not include `async` or `throws` annotations. Note: sequence diagrams _do_ draw calls with `await` or in an `async let` with a distinct arrow.
 
 **Macros parsed as their underlying type in class diagrams.** `@Observable`, `@Bindable`, and similar attribute macros expand to their synthesized type (class/struct), not as `source.lang.swift.decl.macro`.
 

@@ -548,7 +548,7 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to     | call   |
         | Order | Mailer | init() |
 
-  Rule: A resolved call with await in front has an asynchronous arrow
+  Rule: A resolved call that is waited for has an asynchronous arrow
 
     # The diagram has a note for a call that isn't resolved, which doesn't say whether it is asynchronous.
     Scenario: With and without await
@@ -570,9 +570,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Mailer | send()     | yes   |
         | Order | ?      | start()    |       |
 
-    # Today only a call that comes directly after await is asynchronous, so these are all drawn as synchronous.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/338
-    @wip
     Scenario: Other ways to write an asynchronous call
       Given the Swift source:
         """swift
@@ -589,6 +586,39 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Order | charge()   | yes   |
         | Order | Order | validate() | yes   |
         | Order | Order | items()    | yes   |
+
+    # await is for save(), and says only that something in the rest of the expression may be asynchronous too.
+    Scenario: A call in an argument is asynchronous if its method is
+      Given the Swift source:
+        """swift
+        struct Order {
+            func place() async {
+                await save(total(), number())
+            }
+            func total() async -> Int { 1 }
+            func number() -> Int { 2 }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call     | async |
+        | Order | Order | save()   | yes   |
+        | Order | Order | total()  | yes   |
+        | Order | Order | number() |       |
+
+    # The value of the task is waited for. The call that starts the task returns at once.
+    Scenario: Waiting for a property of a new instance
+      Given the Swift source:
+        """swift
+        struct Order {
+            func place() async {
+                await Task.detached { pack() }.value
+            }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call       | async |
+        | Order | Task  | detached() |       |
+        | Order | Order | pack()     |       |
 
   Rule: A diagram starts from a method that has a body, in a type
 
