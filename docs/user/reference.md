@@ -160,18 +160,18 @@ swiftumlbridge classdiagram [<paths>...] [options]
 
 | Argument | Type | Description |
 |---|---|---|
-| `<paths>...` | `[String]` | Zero or more paths to `.swift` files or directories to scan recursively. Defaults to the current directory. Ignored when `files.include` patterns are set in the config file. |
+| `<paths>...` | `[String]` | Zero or more paths to `.swift` files or directories to scan recursively. Defaults to the current directory. A file that several paths reach is read once, and a path to nothing gets a warning. Ignored when `files.include` patterns are set in the config file. |
 
 **Options:**
 
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `--config <path>` | `String?` | `nil` | Path to a custom `.swiftumlbridge.yml` file. When omitted, looks for `.swiftumlbridge.yml` in the current directory, then uses the built-in defaults. A file that cannot be used stops the run or is ignored with a warning; see [Configuration File Schema](#configuration-file-schema). |
-| `--exclude <path>...` | `[String]` | `[]` | File or directory paths to exclude. Takes precedence over positional path arguments. May be specified multiple times. |
+| `--exclude <path>...` | `[String]` | `[]` | File or directory paths or [patterns](#glob-pattern-syntax) to exclude, taken from the current directory, also with `--package`. Takes precedence over positional path arguments. May be specified multiple times. |
 | `--format <format>` | `DiagramFormat?` | `plantuml` | Diagram language. One of: `plantuml`, `mermaid`, `nomnoml`, `svg`. All four are native. Overrides the `format` field in the config file. See [Formats by Subcommand](#formats-by-subcommand). |
 | `--output <output>` | `ClassDiagramOutput?` | `browser` | Output destination. One of: `browser`, `browserImageOnly`, `consoleOnly`. |
 | `--sdk <path>` | `String?` | `nil` | macOS SDK path. With it, a stored property with no written type shows the type Swift infers (`var count = 0` is `~count : Int`); without it, only written types show. Each file is typechecked alone, so a type declared in another file stays unwritten. Typically `$(xcrun --show-sdk-path -sdk macosx)`. See [User Guide → Using an SDK Path](user-guide.md#using-an-sdk-path). |
-| `--package <path>` | `String?` | `nil` | Path to a `Package.swift` directory. Activates module-aware mode: each type is tagged with its SPM target and rendered with an additional module stereotype. Overrides positional `<paths>` arguments. A relative path is read against the current directory, with each `..` removed by text as `cd` reads it, so `../MyPackage` works from a sibling directory. |
+| `--package <path>` | `String?` | `nil` | Path to a `Package.swift` directory. Activates module-aware mode: each type is tagged with its SPM target and rendered with an additional module stereotype. Overrides positional `<paths>` arguments; `files.include`, `files.exclude` and `--exclude` choose among the files of the package's targets. A relative path is read against the current directory, with each `..` removed by text as `cd` reads it, so `../MyPackage` works from a sibling directory. |
 | `--show-extensions` | Flag | — | Show all extensions as separate nodes (overrides config file). |
 | `--merge-extensions` | Flag | — | Fold extension members into parent type nodes, and draw the conformances extensions declare from them (overrides config file). |
 | `--hide-extensions` | Flag | — | Remove all extensions from the diagram (overrides config file). |
@@ -180,7 +180,7 @@ swiftumlbridge classdiagram [<paths>...] [options]
 
 **Extension flags override `elements.showExtensions`.** If more than one is passed, the last one wins. With none, the config file decides, and without that key, extensions are shown as separate nodes.
 
-If the paths and the `files.include` / `files.exclude` / `--exclude` filters leave no Swift files, the command fails with an error.
+If the paths or the package, and the `files.include` / `files.exclude` / `--exclude` filters, leave no Swift files, the command fails with an error.
 
 **Examples:**
 
@@ -211,6 +211,9 @@ swiftumlbridge classdiagram Sources/ --merge-extensions
 # Module-aware diagram driven by an SPM package — each type is tagged with
 # its owning target. Positional <paths> are ignored when --package is set.
 swiftumlbridge classdiagram --package /path/to/MyPackage
+
+# The same without one target's files, from inside the package
+swiftumlbridge classdiagram --package . --exclude Sources/Mocks
 ```
 
 ---
@@ -570,7 +573,8 @@ A key the schema does not have, such as a misspelt `elemnts`, is ignored without
 files:
   include:
     # Glob patterns relative to the current directory. Absolute and ~ paths
-    # work too, but select only files under the current directory.
+    # work too, but select only files under the current directory, or with
+    # --package, files of the package's targets.
     # When non-empty, positional <paths> arguments are ignored.
     # Type: [String]  Default: []
     - "Sources/**/*.swift"
@@ -1669,6 +1673,9 @@ func getFiles(for paths: [String], in directory: String) -> [URL]
 
 // Recursively collect all .swift files under a URL
 func getFiles(for url: URL) -> [URL]
+
+// The paths, as written, that name no file or directory
+func missingPaths(among paths: [String], in directory: String) -> [String]
 ```
 
 ---
@@ -2313,6 +2320,9 @@ public init(name: String, targets: [SPMTargetDescription])
 
 // Build a [absoluteFilePath: moduleName] map across all non-test targets.
 public func sourceFileToModuleMap(packageRoot: URL) -> [String: String]
+
+// The package with only the source files the globs choose, which start at `directory`.
+public func choosingSources(honoring fileOptions: FileOptions?, packageRoot: URL, in directory: String) -> Self
 ```
 
 ---
