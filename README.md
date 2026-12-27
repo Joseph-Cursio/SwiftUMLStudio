@@ -271,7 +271,6 @@ xcodebuild test -scheme SwiftUMLStudio -destination 'platform=macOS,arch=arm64'
 
 ## Known Limitations
 
-- **async/throws labels** — In class diagrams, only PlantUML shows a method's `async` and `throws`. Mermaid, Nomnoml and SVG leave them out.
 - **Macros** — Macro-aware stereotypes are emitted via `MacroConformanceTable` for known macros (`@Observable`, `@Model`, etc.); full macro expansion is not yet performed.
 
 ## License

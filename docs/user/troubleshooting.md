@@ -205,7 +205,7 @@ Before this was an error, the same run printed a diagram of every Swift file und
 
 ### `async` and `throws` are missing from member labels in class diagrams
 
-Only PlantUML shows them, after the method's name: `load async throws`. Mermaid, Nomnoml and SVG leave them out, so use `--format plantuml` to see them. **Sequence** diagrams draw a call with `await` or in an `async let` with its own arrow in every format.
+Up to v1.2.0, only PlantUML shows them. Later versions show them in every format, after the method's name. A method marked `rethrows` or `throws(Failure)` is labelled `throws`.
 
 ### Diagram is too busy
 

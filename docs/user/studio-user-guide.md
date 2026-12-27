@@ -772,8 +772,6 @@ Toggle this in the Snapshots section of the Explorer sidebar.
 
 **The App Store build cannot load Swift Packages.** It needs calls the App Sandbox forbids. See [App Store and Direct Download Builds](#app-store-and-direct-download-builds) for the full comparison.
 
-**Only PlantUML class diagrams show `async` and `throws`.** PlantUML writes them after a method's name. Mermaid, Nomnoml and the SVG canvas leave them out. Sequence diagrams draw calls with `await` or in an `async let` with a distinct arrow.
-
 **Variable-receiver calls are unresolved in sequence diagrams.** `dep.doWork()` where `dep` is a local variable or parameter cannot be resolved statically. Such calls appear as notes in the diagram, beside the type that made the call, and are not expanded further.
 
 **A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so no declaration, call or import after that point is in any diagram. The parse still completes, and what came before it is drawn. When the code nested that deep is itself a type, the unread text can show up as part of that type. A generic `<` counts as a level, but a chain of `<` alone is read whole: reading stops only at another kind of nesting inside it. When that happens to a selected file, a banner above the diagram, **Part of a file is missing from this diagram**, lists each such file with the line and column where reading stopped.

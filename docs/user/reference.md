@@ -849,7 +849,8 @@ classDiagram
 - `texts.title`, `texts.header`, and `texts.footer` are emitted as `%% key: value` comment lines.
 - Nested type composition connections (`+--`) are omitted (not supported by Mermaid classDiagram).
 - Relationship line styles and colors are omitted (not supported by Mermaid classDiagram).
-- Member format: variables as `Type name`, methods as `name()`, static members with `$` classifier suffix.
+- Member format: variables as `Type name`, methods as `name()`, static members with `$` classifier suffix, and `async` and `throws` after those.
+- Mermaid shows what follows a method's `()` after a colon, as it does a return type: `load() async throws` is drawn as `load() : async throws`.
 
 **Member syntax comparison:**
 
@@ -857,8 +858,10 @@ classDiagram
 |---|---|---|
 | Instance variable | `name : Type` | `Type name` |
 | Static variable | `{static} name : Type` | `Type name$` |
-| Instance method | `name()` | `name()` |
-| Static method | `{static} name()` | `name()$` |
+| Instance method | `name` | `name()` |
+| Static method | `{static} name` | `name()$` |
+| `async throws` method | `name async throws` | `name() async throws` |
+| Static `async throws` method | `{static} name async throws` | `name()$ async throws` |
 | Enum case | `name` | `name` |
 
 ---
