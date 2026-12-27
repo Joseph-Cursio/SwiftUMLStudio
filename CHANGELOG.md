@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   task takes no task-locals, so a run that starts one binds the collector
   inside. Without a collector, notices go to the process-wide list as before,
   which the CLI still drains.
+- **`SourceReadNotices.Kind` says what a notice is about** (#307):
+  `.restOfFileUnread` or `.bracketsReadAsSpaces`. `Kind(notice:)` reads it
+  from a notice's text, which is still a `String`.
 
 ### Changed — Bridge and Studio (build)
 
@@ -148,6 +151,12 @@ do not.
 
 ### Fixed — Bridge
 
+- **A file nested more than 256 levels deep has a warning** (#307). The parser
+  reads nothing past that point, so whatever followed was missing from every
+  diagram, and nothing said so. Each command now prints one line a file on
+  stderr, naming the line and column where reading stopped, and library
+  callers get it through `SourceReadNotices`. The limit is unchanged. A
+  generic `<` counts towards it too, which the user guides left out.
 - **Sequence diagrams draw more asynchronous calls as asynchronous** (#338).
   Only a call directly after `await` was. Now one in an `async let` is too, and
   one that `await` is applied to through parentheses, a tuple, `!`, `?`, a
@@ -696,6 +705,12 @@ do not.
 
 ### Fixed — Studio
 
+- **A banner names each file nested too deep to read whole** (#307). **Part of
+  a file is missing from this diagram** shows above the diagram, with the line
+  and column where reading stopped. It shows as well when the state machines or
+  entry points to choose from are all in the unread part, so that there is
+  nothing to draw. The banner for nested `[` read as spaces (#148) stays
+  separate, and now says that a call written that deep can be missing.
 - **The banner above a state diagram also shows the notes on a
   high-confidence machine** (#315), such as the transitions and cases that the
   diagram leaves out. It was only there for medium and low confidence. With

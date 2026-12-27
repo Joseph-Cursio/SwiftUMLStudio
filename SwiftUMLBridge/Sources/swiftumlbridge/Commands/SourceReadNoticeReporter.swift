@@ -1,8 +1,9 @@
 import Foundation
 import SwiftUMLBridgeFramework
 
-/// Prints each of `SourceReadNotices` as a warning on stderr: a chain of `[` cut short so that
-/// its parse ends is drawn without the brackets past the cut, and nothing else would say so (#148).
+/// Prints each of `SourceReadNotices` as a warning on stderr. A chain of `[` cut short so that its
+/// parse ends is drawn without the brackets past the cut (#148), and what follows code nested too
+/// deep to follow is not drawn at all (#307); nothing else would say so.
 enum SourceReadNoticeReporter {
     /// The warning lines for `notices`, one each, or `""` when there are none.
     static func warnings(for notices: [String]) -> String {
