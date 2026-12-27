@@ -174,17 +174,10 @@ extension SyntaxStructure {
         guard let kind = element.kind, let name = element.name else { return "" }
         switch kind {
         case .functionMethodInstance:
-            // Detect async/throws from typename field (SourceKitten encodes these in return type)
-            let typeName = element.typename ?? ""
-            let asyncLabel = typeName.contains("async") ? " async" : ""
-            let throwsLabel = typeName.contains("throws") ? " throws" : ""
-            return "\(name)\(asyncLabel)\(throwsLabel)"
+            return "\(name)\(element.effectsLabel)"
 
         case .functionMethodStatic:
-            let typeName = element.typename ?? ""
-            let asyncLabel = typeName.contains("async") ? " async" : ""
-            let throwsLabel = typeName.contains("throws") ? " throws" : ""
-            return "{static} \(name)\(asyncLabel)\(throwsLabel)"
+            return "{static} \(name)\(element.effectsLabel)"
 
         case .varInstance:
             if let typename = element.typename {

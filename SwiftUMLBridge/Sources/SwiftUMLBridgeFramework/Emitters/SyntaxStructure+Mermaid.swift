@@ -76,10 +76,12 @@ extension SyntaxStructure {
         guard let kind = element.kind, let name = element.name else { return "" }
         switch kind {
         case .functionMethodInstance:
-            return "\(name)()"
+            return "\(name)()\(element.effectsLabel)"
 
         case .functionMethodStatic:
-            return "\(name)()$"
+            // The `$` that marks a static member comes right after the `()`. Mermaid takes what
+            // follows for the return type, and shows it after a colon: `load() : async throws`.
+            return "\(name)()$\(element.effectsLabel)"
 
         case .varInstance:
             if let typename = element.typename {

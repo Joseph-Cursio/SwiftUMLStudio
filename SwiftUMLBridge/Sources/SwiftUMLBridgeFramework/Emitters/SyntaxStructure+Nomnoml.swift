@@ -127,10 +127,10 @@ extension SyntaxStructure {
         let safeName = name.nomnomlEscaped
         switch kind {
         case .functionMethodInstance:
-            return ("\(prefix)\(safeName)()", .method)
+            return ("\(prefix)\(safeName)()\(element.effectsLabel)", .method)
 
         case .functionMethodStatic:
-            return ("\(prefix)static \(safeName)()", .method)
+            return ("\(prefix)static \(safeName)()\(element.effectsLabel)", .method)
 
         case .varInstance:
             if let typename = element.typename {

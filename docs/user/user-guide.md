@@ -1051,6 +1051,7 @@ A few things render differently between PlantUML and Mermaid:
 |---|---|---|
 | Member variable format | `name : Type` | `Type name` |
 | Static members | `{static} name` | `name$` suffix |
+| `async` and `throws` methods | `load async throws` | `load() async throws`, drawn as `load() : async throws` |
 | Nested types | `Outer +-- Inner` connection | Not rendered |
 | Macros | `note` block | `%% macro:` comment |
 | Page texts | `title`/`header`/`footer`/`legend`/`caption` blocks | `%% title:`/`header:`/`footer:` comments only |
@@ -1059,8 +1060,6 @@ A few things render differently between PlantUML and Mermaid:
 ---
 
 ## Known Limitations
-
-**Only PlantUML class diagrams show `async` and `throws`.** PlantUML writes them after a method's name, as in `load async throws`. Mermaid, Nomnoml and SVG leave them out. Sequence diagrams draw calls with `await` or in an `async let` with a distinct arrow in every format.
 
 **Macros parsed as their underlying type in class diagrams.** `@Observable`, `@Bindable`, and similar attribute macros expand to their synthesized type (class/struct), not as `source.lang.swift.decl.macro`.
 

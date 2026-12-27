@@ -113,7 +113,7 @@ What's gone:
 Class-diagram PlantUML output from SwiftUMLBridge is intended to render identically to SwiftPlantUML's. Differences you may notice:
 
 - **Macro stereotypes**. SwiftUMLBridge surfaces synthetic conformances from macros (`@Observable` → `<<Observable>>`, `@Model` → `<<Model>>`, `@Resolver` → `<<Resolver>>`, etc.) via the `MacroConformanceTable`. SwiftPlantUML predates macros and doesn't emit these.
-- **Actor / async**. An `actor` gets its own `<<actor>>` stereotype, and PlantUML class diagrams show `async` and `throws` after a method's name. SwiftPlantUML can't distinguish these.
+- **Actor / async**. An `actor` gets its own `<<actor>>` stereotype, and class diagrams show a method's `async` and `throws`. SwiftPlantUML can't distinguish these.
 - **Module stereotypes**. When `--package` is used, each type gets a second stereotype with its owning SPM target name (`<<class>> <<Networking>>`). No SwiftPlantUML equivalent.
 - **Identifier quoting**. SwiftUMLBridge consistently quotes element names that contain `-`, `.`, or `+` in identifier positions (aliases). Diff-ing against SwiftPlantUML output you may see additional quotes.
 
