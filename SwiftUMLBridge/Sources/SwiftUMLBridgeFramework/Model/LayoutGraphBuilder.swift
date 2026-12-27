@@ -58,10 +58,11 @@ enum LayoutGraphBuilder {
         let dependencyExclude: [String]?
     }
 
-    /// `edges` between the nodes their ends name, without a carried supertype edge that repeats a
-    /// supertype edge its box already draws. Repeats are found by the nodes the ends resolve to,
-    /// not by name: both clauses of an `#if` name the same protocol, but two files can each declare
-    /// their own `fileprivate protocol P`, and the extension in each file conforms to its own (#76).
+    /// `edges` between the nodes their ends name, without a supertype edge that repeats one its box
+    /// already draws, as a merged extension's can, or a part of a typealias's composition. Repeats
+    /// are found by the nodes the ends resolve to, not by name: both clauses of an `#if` name the
+    /// same protocol, but two files can each declare their own `fileprivate protocol P`, and the
+    /// extension in each file conforms to its own (#76).
     private static func resolved(_ edges: [PendingEdge], through ends: ResolvedEnds) -> [LayoutEdge] {
         var supertypeEnds = Set<[String]>()
         return edges.compactMap { pending in
@@ -79,10 +80,6 @@ enum LayoutGraphBuilder {
                 return edge
 
             case .supertype:
-                supertypeEnds.insert([edge.sourceId, edge.targetId])
-                return edge
-
-            case .carriedSupertype:
                 return supertypeEnds.insert([edge.sourceId, edge.targetId]).inserted ? edge : nil
             }
         }
@@ -127,12 +124,15 @@ enum LayoutGraphBuilder {
         // The text formats' gate, `DiagramContext.linkTarget(for:from:)`, matches the same names,
         // the aliased type's included (#125). SVG read no relationship setting at all (#113, #74).
         let excluded = relationships.supertypeExcludePatterns
-        for drawn in supertypes(of: item)
-        where aliases.isExcluded(drawn.supertype, from: drawn.scope, byPatterns: excluded) == false {
+        let isExcluded = { (parent: SyntaxStructure.CarriedSupertype) in
+            aliases.isExcluded(parent.supertype, from: parent.scope, byPatterns: excluded)
+        }
+        for drawn in aliases.splittingCompositions(in: supertypes(of: item), unless: isExcluded)
+        where !isExcluded(drawn) {
             guard let parentName = drawn.supertype.name?.removeAngleBracketsWithContent() else { continue }
             let edgeStyle = edgeStyleForInheritance(parentName: parentName, itemKind: kind)
             let target = EdgeEnd.named(parentName, from: drawn.scope)
-            edges.append(PendingEdge(source: .node(nodeId), target: target, style: edgeStyle, role: drawn.role))
+            edges.append(PendingEdge(source: .node(nodeId), target: target, style: edgeStyle, role: .supertype))
         }
         if let parent = item.nestingParent, let parentName = parent.fullName ?? parent.name {
             // A nested type hangs off the declaration that contains it, so the second of two
@@ -158,24 +158,13 @@ enum LayoutGraphBuilder {
         return edges
     }
 
-    /// A supertype drawn from a type's box, and the scope its name is looked up from.
-    private struct DrawnSupertype {
-        let supertype: SyntaxStructure
-        let scope: Scope
-        let role: EdgeRole
-    }
-
     /// The supertypes drawn from `item`'s box: its own, looked up from where it is declared, then
     /// those merged extensions carried here, looked up from where each extension is written (#76).
-    /// `resolved(_:through:)` drops a carried one that ends where one before it does.
-    private static func supertypes(of item: SyntaxStructure) -> [DrawnSupertype] {
-        let own = (item.inheritedTypes ?? []).map {
-            DrawnSupertype(supertype: $0, scope: Scope(of: item), role: .supertype)
-        }
-        let carried = item.carriedSupertypes.map {
-            DrawnSupertype(supertype: $0.supertype, scope: $0.scope, role: .carriedSupertype)
-        }
-        return own + carried
+    /// `resolved(_:through:)` drops one that ends where one before it does.
+    private static func supertypes(of item: SyntaxStructure) -> [SyntaxStructure.CarriedSupertype] {
+        let scope = Scope(of: item)
+        return (item.inheritedTypes ?? []).map { SyntaxStructure.CarriedSupertype(supertype: $0, scope: scope) }
+            + item.carriedSupertypes
     }
 
     // MARK: - Dependency Graph

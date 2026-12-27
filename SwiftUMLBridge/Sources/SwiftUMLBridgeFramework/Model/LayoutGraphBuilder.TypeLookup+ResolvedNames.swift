@@ -120,7 +120,7 @@ extension LayoutGraphBuilder.TypeLookup {
         let rivals = fitted.filter { $0.declaration != nearest.declaration }
         guard !rivals.isEmpty else { return false }
         guard rivals.count < fitted.count else { return true }
-        let ranked = nearest.aliasTarget == nil ? [nearest] + rivals : rivals + [nearest]
+        let ranked = nearest.kind != .typealias ? [nearest] + rivals : rivals + [nearest]
         return scope.nearest(among: ranked, scope: \.rankScope)?.declaration != nearest.declaration
     }
 

@@ -68,13 +68,25 @@ struct TypealiasExtensionTests {
         #expect(member.accessibility == .private)
     }
 
-    @Test("the parser leaves out an alias no extension can extend, and one local to a body")
+    @Test("the parser records an alias of a composition with its parts, and no name an extension could mean")
+    func recordsCompositionParts() throws {
+        let items = try #require(SyntaxStructure.create(from: """
+            typealias Both = P1 & Outer.P2<Int> & ~Copyable
+            typealias Neither = ~Copyable
+            """)?.substructure)
+        #expect(items.map(\.kind) == [.typealias, .typealias])
+        #expect(items.map(\.name) == ["Both", "Neither"])
+        #expect(items.map(\.typename) == [nil, nil])
+        #expect(items.map { $0.inheritedTypes?.map(\.name) } == [["P1", "Outer.P2<Int>"], []])
+    }
+
+    @Test("the parser leaves out an alias no supertype or extension can mean, and one local to a body")
     func skipsUnextendableAndLocalAliases() throws {
         let items = try #require(SyntaxStructure.create(from: """
             typealias Handler = () -> Void
-            typealias Both = P1 & P2
+            typealias Existential = any P1 & P2
             struct Real {
-                func run() { typealias Local = Real }
+                func run() { typealias Local = Real; typealias LocalBoth = P1 & P2 }
                 var value: Int { typealias InAccessor = Real; return 0 }
             }
             """)?.substructure)

@@ -86,6 +86,8 @@ extension LayoutGraphBuilder {
         private(set) var aliasNames: Set<String> = []
         /// The last component of each name in `aliasNames`, the name a typealias is written by.
         private(set) var aliasLastComponents: Set<String> = []
+        /// The last component of the name of each typealias of a composition (`composition(named:from:)`).
+        private(set) var compositionLastComponents: Set<String> = []
         /// The names that may be a member a superclass declares, so another costs no lookup of one
         /// (`inheritedMember(_:from:depth:readingModules:)`).
         var inheritableNames = InheritableNames()
@@ -135,7 +137,10 @@ extension LayoutGraphBuilder {
             }
             if declared.aliasTarget != nil {
                 aliasNames.insert(name)
-                aliasLastComponents.insert(String(name.split(separator: ".").last ?? Substring(name)))
+                aliasLastComponents.insert(InheritableNames.lastPart(of: name))
+            }
+            if declared.compositionParts != nil {
+                compositionLastComponents.insert(InheritableNames.lastPart(of: name))
             }
             if !declared.isExtension {
                 inheritableNames.record(declared, named: name)
@@ -380,7 +385,7 @@ extension LayoutGraphBuilder {
         /// `declared` with its types before its typealiases, as they are recorded under one name, so
         /// a type still comes before a typealias among equals gathered under several.
         private func typesFirst(_ declared: [Declared]) -> [Declared] {
-            declared.filter { $0.aliasTarget == nil } + declared.filter { $0.aliasTarget != nil }
+            declared.filter { $0.kind != .typealias } + declared.filter { $0.kind == .typealias }
         }
     }
 }

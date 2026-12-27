@@ -100,8 +100,7 @@ do not.
   `SwiftUMLBridge/Specs/Features/class/relationships.feature` says which
   inheritance, conformance, extension and nesting arrows a class diagram
   draws, as PlantUML and Mermaid text, and what the extension settings,
-  excludes, labels and styles change. One scenario is `@wip`: a typealias
-  of a composition isn't followed to its parts (#327).
+  excludes, labels and styles change.
 - **So are sequence calls, SwiftData entities and the choice of files**
   (#321). In `SwiftUMLBridge/Specs/Features`, `sequence/calls.feature` says
   which calls a sequence diagram has and which type each goes to,
@@ -190,6 +189,13 @@ do not.
   there, as when an `init` sets the value. A computed property starts as the
   one that stores its value. A property with different values in different
   `#if` clauses or files has a start arrow for each.
+- **Class diagrams follow a typealias of a composition to each part** (#327).
+  After `typealias Person = Named & Aged`, `struct User: Person` had one
+  `inherits` arrow to a `Person` that is no type, and none in SVG. It now has
+  one to `Named` and one to `Aged`, in every format and in `deps --types`.
+  Excluding `Person` hides both. `deps --types` no longer repeats an edge for
+  a type that a clause names twice. A member named through such a typealias,
+  as `Person.Inner`, still isn't followed.
 - **A state machine has a note that names the transitions its diagram leaves
   out** (#315). Once one assignment to a property has a known starting state,
   those without one, in a `default:` or outside the `switch`, aren't drawn,

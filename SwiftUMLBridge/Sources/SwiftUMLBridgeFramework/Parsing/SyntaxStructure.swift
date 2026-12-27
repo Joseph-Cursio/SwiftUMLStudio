@@ -42,7 +42,7 @@ internal class SyntaxStructure: NSObject, Codable, @unchecked Sendable {
     internal let attribute: String?
     internal let attributes: [SyntaxStructure]?
     private let elements: [SyntaxStructure]?
-    /// inheritedTypes (e.g. superclass)
+    /// inheritedTypes (e.g. superclass); for a `.typealias` of a composition, its parts (#327)
     internal let inheritedTypes: [SyntaxStructure]?
     /// declaration kind
     internal let kind: ElementKind?
@@ -52,7 +52,7 @@ internal class SyntaxStructure: NSObject, Codable, @unchecked Sendable {
     private let runtimename: String?
     /// sub elements (e.g. variables and methods of a class/struct)
     internal var substructure: [SyntaxStructure]?
-    /// typename; for a `.typealias`, the name of the type it aliases (#125)
+    /// typename; for a `.typealias`, the name of the type it aliases (#125), `nil` for a composition
     internal let typename: String?
 
     internal var memberSuffix: String?

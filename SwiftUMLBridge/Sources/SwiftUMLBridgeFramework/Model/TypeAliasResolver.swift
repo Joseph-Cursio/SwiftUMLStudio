@@ -171,6 +171,35 @@ struct TypeAliasResolver {
         lookup?.extendedType(of: anExtension)?.scope.module
     }
 
+    /// `supertypes` with each one that means a typealias of a composition replaced by its parts,
+    /// each read where the typealias is declared: after `typealias Person = Named & Aged`,
+    /// `struct User: Person` has an edge to each, as `struct User: Named & Aged` has (#327). A part
+    /// that is such a typealias itself is split too. One that `isExcluded` holds for goes with all
+    /// its parts, so excluding `Person` hides both edges. Each is split once: its parts would
+    /// repeat, and a cycle, which Swift rejects, would never end.
+    func splittingCompositions(
+        in supertypes: [SyntaxStructure.CarriedSupertype],
+        unless isExcluded: (SyntaxStructure.CarriedSupertype) -> Bool
+    ) -> [SyntaxStructure.CarriedSupertype] {
+        guard let lookup else { return supertypes }
+        var split: [SyntaxStructure.CarriedSupertype] = []
+        var followed: Set<ObjectIdentifier> = []
+        // A stack rather than a call a level, so nesting takes no more of the thread's.
+        var pending = Array(supertypes.reversed())
+        while let next = pending.popLast() {
+            guard let name = next.supertype.name?.removeAngleBracketsWithContent(),
+                  let composition = lookup.composition(named: name, from: next.scope) else {
+                split.append(next)
+                continue
+            }
+            guard !isExcluded(next), followed.insert(composition.declaration).inserted else { continue }
+            pending += (composition.compositionParts ?? []).reversed().map {
+                SyntaxStructure.CarriedSupertype(supertype: SyntaxStructure(name: $0), scope: composition.scope)
+            }
+        }
+        return split
+    }
+
     /// Whether `patterns` exclude the supertype edge to `supertype`, written in `scope`: by the
     /// name as written, as before, or by the type it comes to, so excluding `Proto` also hides
     /// `struct S: Q` after `typealias Q = Proto`, and excluding `Outer.Base` hides `class Near:

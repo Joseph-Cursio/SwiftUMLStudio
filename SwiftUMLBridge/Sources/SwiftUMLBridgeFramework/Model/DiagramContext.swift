@@ -97,6 +97,15 @@ class DiagramContext {
         return linkTo.starts(with: "@") ? "\"\(linkTo)\"" : linkTo
     }
 
+    /// The supertypes `item` is linked to (`SyntaxStructure.linkParents()`), a typealias of a
+    /// composition as its parts. Both drawing and `reserveIdentifiers(drawing:)` read them here.
+    func linkParents(of item: SyntaxStructure) -> [SyntaxStructure.CarriedSupertype] {
+        let excluded = configuration.relationships.supertypeExcludePatterns
+        return aliases.splittingCompositions(in: item.linkParents()) {
+            aliases.isExcluded($0.supertype, from: $0.scope, byPatterns: excluded)
+        }
+    }
+
     /// Where the edge to `parent`, written in `scope`, ends, as SVG ends it (`DrawnEdgeEnds`): the
     /// drawn element the name means there, by file, module or directory, and access, or a hidden
     /// type's stand-in. Writing the name instead ended the edge on the first box with that name, so
@@ -279,7 +288,7 @@ class DiagramContext {
                 takenIdentifiers.insert(fullName)
             }
             // An edge that ends on a drawn element writes that element's alias, which `uniqName` takes.
-            takenIdentifiers.formUnion(item.linkParents().compactMap { parent in
+            takenIdentifiers.formUnion(linkParents(of: item).compactMap { parent in
                 let name = parent.supertype.name?.removeAngleBracketsWithContent()
                 let end = name.flatMap { drawnEnds.element(at: .named($0, from: parent.scope)) }
                 return end == nil ? linkTarget(for: parent.supertype, from: parent.scope) : nil
