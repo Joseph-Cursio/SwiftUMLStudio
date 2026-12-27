@@ -60,6 +60,8 @@ final class StateMachineLookup {
 
     private let files: [StateMachineProject.File]
     private let modules: StateMachineModules
+    /// The folders that each file is in, from the outermost in.
+    private let folders: [[String]]
     /// The files that declare each type, and those that declare each property.
     private let declaring: [Kind: [Path: [Int]]]
     /// The file that declares what a path means in another.
@@ -68,6 +70,7 @@ final class StateMachineLookup {
     init(files: [StateMachineProject.File]) {
         self.files = files
         modules = StateMachineModules(files: files)
+        folders = files.map { $0.url.deletingLastPathComponent().pathComponents }
         var types: [Path: [Int]] = [:]
         var properties: [Path: [Int]] = [:]
         for (index, file) in files.enumerated() {
@@ -249,8 +252,7 @@ final class StateMachineLookup {
 
     /// How many folders two files are both in.
     private func sharedFolders(of file: Int, and other: Int) -> Int {
-        let folders = [file, other].map { files[$0].url.deletingLastPathComponent().pathComponents }
-        return zip(folders[0], folders[1]).prefix { $0 == $1 }.count
+        zip(folders[file], folders[other]).prefix { $0 == $1 }.count
     }
 
     private func outlines(of file: Int, from reader: Int) -> [StateMachineOutline] {
