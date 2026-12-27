@@ -13,6 +13,9 @@ public struct SPMTargetDescription: Sendable, Equatable {
     /// (`ModuleLoads.loads(_:in:imports:)`, #201). `swift package describe` leaves settings out;
     /// `SPMPackageReader.describe(at:)` reads them from `swift package dump-package`.
     public let enablesMemberImportVisibility: Bool
+    /// The source files that `choosingSources` left out of `sources`. Nothing they declare is
+    /// drawn, but what they import still decides which types the module's other files see.
+    var leftOutSources: [String] = []
 
     /// The target's kind. One shared `ComponentKind`, also used by the UML `Component` model.
     public typealias Kind = ComponentKind
@@ -321,5 +324,14 @@ public struct SPMPackageDescription: Sendable, Equatable {
         sourceFileToModuleMap(packageRoot: packageRoot)
             .sorted { $0.key < $1.key }
             .map { (path: $0.key, module: $0.value) }
+    }
+
+    /// The Swift files `choosingSources` left out of the (non-test) targets, with their modules.
+    func leftOutSourceFiles(packageRoot: URL) -> [(path: String, module: String)] {
+        targets.filter { $0.kind != .test }.flatMap { target in
+            let targetRoot = packageRoot.appendingPathComponent(target.path)
+            return target.leftOutSources.filter { $0.hasSuffix(".swift") }
+                .map { (path: targetRoot.appendingPathComponent($0).path, module: target.name) }
+        }
     }
 }

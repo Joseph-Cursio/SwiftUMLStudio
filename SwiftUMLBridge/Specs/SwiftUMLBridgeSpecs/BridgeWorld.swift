@@ -18,13 +18,18 @@ final class BridgeWorld {
     /// The files the `Given` steps wrote, in the order of the scenario.
     private var files: [SourceFile] = []
     /// The settings `Given the configuration:` gave, or `nil` for the defaults.
-    private var configuration: Configuration?
+    private(set) var configuration: Configuration?
     /// Whether a step has read `files`, after which nothing can be added to what was read.
-    private var wereFilesRead = false
+    var wereFilesRead = false
     /// What the generator found in `files`, once a step has asked.
     private var foundCandidates: [StateMachineModel]?
+    /// The files `Given the files:` listed, by their paths in the working directory.
+    var listedFiles: [String] = []
     /// The identifier of the candidate `its` means: the one a step named last.
     private var namedCandidate: String?
+
+    /// Whether a `Given` step wrote Swift code.
+    var hasSource: Bool { !files.isEmpty }
 
     /// `Given the Swift source:`.
     func write(_ text: String) throws {
@@ -39,6 +44,9 @@ final class BridgeWorld {
             "\"\(name)\" isn't the name of a Swift file, such as \"Job.swift\"."
         )
         try expect(!files.contains { $0.name == name }, "The scenario writes \(name) twice.")
+        try expect(
+            listedFiles.isEmpty, "The scenario has both Swift code and a list of files, and a step reads only one."
+        )
         try expectNotRead()
         try expect(
             !Parser.parse(source: text).hasError,
@@ -107,13 +115,13 @@ final class BridgeWorld {
         return try nameCandidate(namedCandidate)
     }
 
-    private func expectNotRead() throws {
+    func expectNotRead() throws {
         try expect(!wereFilesRead, "The files were read already: every Given comes before the first Then.")
     }
 
     /// What `read` makes of the scenario's files, given their paths, in the order of the scenario,
     /// and the temporary folder they are in.
-    private func readFiles<Result>(_ read: ([String], URL) throws -> Result) throws -> Result {
+    func readFiles<Result>(_ read: ([String], URL) throws -> Result) throws -> Result {
         try expect(!files.isEmpty, "No Swift code yet: a scenario starts with \"Given the Swift source:\".")
         wereFilesRead = true
         return try withTemporaryFolder { folder in
@@ -127,7 +135,7 @@ final class BridgeWorld {
     }
 
     /// What `use` makes of a folder of its own, which is gone afterwards.
-    private func withTemporaryFolder<Result>(_ use: (URL) throws -> Result) throws -> Result {
+    func withTemporaryFolder<Result>(_ use: (URL) throws -> Result) throws -> Result {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("SwiftUMLBridgeSpecs-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

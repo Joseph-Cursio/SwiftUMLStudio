@@ -262,7 +262,7 @@ xcodebuild test -scheme SwiftUMLStudio -destination 'platform=macOS,arch=arm64'
 - **Tutorial** — [`docs/user/tutorial.md`](docs/user/tutorial.md)
 - **Reference** — [`docs/user/reference.md`](docs/user/reference.md)
 - **Troubleshooting** — [`docs/user/troubleshooting.md`](docs/user/troubleshooting.md)
-- **Specs** — [`SwiftUMLBridge/Specs/`](SwiftUMLBridge/Specs/README.md) (what the Bridge detects, as Gherkin scenarios that run as tests; so far, state machines)
+- **Specs** — [`SwiftUMLBridge/Specs/`](SwiftUMLBridge/Specs/README.md) (what the Bridge detects, as Gherkin scenarios that run as tests; state machines, class relationships, sequence calls, ER entities and which files are read)
 - **Samples** — [`docs/samples/`](docs/samples/) (one runnable mini-project per diagram type)
 - **Studio user guide** — [`docs/user/studio-user-guide.md`](docs/user/studio-user-guide.md)
 - **Migration from SwiftPlantUML** — [`docs/user/migration-from-SwiftPlantUML.md`](docs/user/migration-from-SwiftPlantUML.md)
@@ -271,8 +271,7 @@ xcodebuild test -scheme SwiftUMLStudio -destination 'platform=macOS,arch=arm64'
 
 ## Known Limitations
 
-- **Actors** — SourceKit on macOS 26 reports actor declarations with kind `source.lang.swift.decl.class`. Actors appear in diagrams with a class stereotype until SourceKit is updated.
-- **async/throws labels** — Detection via SourceKit's `key.typename` is unreliable for some signatures; SwiftSyntax-based parsing covers the gaps for newer features.
+- **async/throws labels** — In class diagrams, only PlantUML shows a method's `async` and `throws`. Mermaid, Nomnoml and SVG leave them out.
 - **Macros** — Macro-aware stereotypes are emitted via `MacroConformanceTable` for known macros (`@Observable`, `@Model`, etc.); full macro expansion is not yet performed.
 
 ## License

@@ -10,7 +10,7 @@ import ViewInspector
 @MainActor
 struct SourceReadNoticeViewModelTests {
     private func notice(_ path: String) -> String {
-        "\(path):2:25: a `[` nested more than 10 deep in other `[`."
+        SourceReadNoticeBannerTests.notice.replacing("/Users/me/Grid.swift", with: path)
     }
 
     private func makeViewModel(selecting paths: [String]) -> DiagramViewModel {
@@ -79,6 +79,65 @@ struct SourceReadNoticeViewModelTests {
         #expect(viewModel.sourceReadNotices.isEmpty)
     }
 
+    @Test("generating a file nested past the limit fills the notices with where it stops")
+    func generationPastTheLimit() async throws {
+        let file = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("studio-nesting-limit-\(UUID().uuidString).swift")
+        let calls = String(repeating: "f(", count: 300) + "0" + String(repeating: ")", count: 300)
+        try "import Foundation\nlet x = \(calls)\nimport Combine\n".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let viewModel = makeViewModel(selecting: [file.path])
+        viewModel.diagramMode = .dependencyGraph
+        viewModel.depsMode = .modules
+        viewModel.generate()
+        await viewModel.currentTask?.value
+        #expect(viewModel.sourceReadNotices.map(SourceReadNotices.Kind.init(notice:)) == [.restOfFileUnread])
+        #expect(viewModel.sourceReadNotices.first.flatMap(SourceReadNoticeBanner.Place.init(notice:))?.line == 2)
+    }
+
+    /// The scans list what a state or sequence diagram can be made of. When all of it is in the
+    /// unread part of the file there is nothing to generate, so only the scan can say why.
+    @Test("a scan that finds nothing in a file nested past the limit says so",
+          arguments: [DiagramMode.stateMachine, .sequenceDiagram, .activityDiagram])
+    func scanPastTheLimit(mode: DiagramMode) async throws {
+        let file = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("studio-nesting-scan-\(UUID().uuidString).swift")
+        let calls = String(repeating: "f(", count: 300) + "0" + String(repeating: ")", count: 300)
+        try """
+            let x = \(calls)
+            enum Phase { case idle, playing }
+            final class Player {
+                var phase: Phase = .idle
+                func play() { phase = .playing }
+            }
+            """.write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let viewModel = makeViewModel(selecting: [file.path])
+        viewModel.diagramMode = mode
+        viewModel.refreshModeDerivedData()
+        await viewModel.stateMachinesTask?.value
+        await viewModel.entryPointsTask?.value
+        viewModel.generate()
+        await viewModel.currentTask?.value
+        #expect(viewModel.availableStateMachines.isEmpty && viewModel.availableEntryPoints.isEmpty)
+        #expect(viewModel.sourceReadNotices.isEmpty)
+        #expect(viewModel.shownReadNotices.map(SourceReadNotices.Kind.init(notice:)) == [.restOfFileUnread])
+
+        viewModel.diagramMode = .classDiagram
+        viewModel.refreshModeDerivedData()
+        #expect(viewModel.shownReadNotices.isEmpty)
+    }
+
+    @Test("a notice both a scan and the generation found is shown once")
+    func scanAndGeneration() {
+        let viewModel = makeViewModel(selecting: ["/p"])
+        viewModel.sourceReadNotices = [notice("/p/A.swift")]
+        viewModel.scanReadNotices = [notice("/p/A.swift"), notice("/p/B.swift")]
+        #expect(viewModel.shownReadNotices == [notice("/p/A.swift"), notice("/p/B.swift")])
+    }
+
     /// Two windows, each with a file of its own and one they share. Generating drained the
     /// process-wide list, so the window that finished first took both windows' notices and kept its
     /// own, and the list's one copy of the shared file's notice reached one window only.
@@ -115,6 +174,23 @@ struct SourceReadNoticeViewModelTests {
 
     private static func resolved(_ path: String) -> String {
         URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+
+    @Test("the preview shows a banner for each kind of notice there is")
+    func previewKinds() async throws {
+        let viewModel = makeViewModel(selecting: ["/p"])
+        viewModel.sourceReadNotices = [SourceReadNoticeBannerTests.unreadNotice]
+        try await DiagramPreviewView(viewModel: viewModel).inspectHosted { view in
+            _ = try view.find(viewWithAccessibilityIdentifier: "unreadSourceNoticeBanner")
+            #expect(throws: InspectionError.self) {
+                try view.find(viewWithAccessibilityIdentifier: "sourceReadNoticeBanner")
+            }
+        }
+        viewModel.sourceReadNotices.append(notice("/p/Deep.swift"))
+        try await DiagramPreviewView(viewModel: viewModel).inspectHosted { view in
+            _ = try view.find(viewWithAccessibilityIdentifier: "unreadSourceNoticeBanner")
+            _ = try view.find(viewWithAccessibilityIdentifier: "sourceReadNoticeBanner")
+        }
     }
 
     @Test("the preview shows the banner when there are notices, and not while generating")

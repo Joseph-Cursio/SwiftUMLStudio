@@ -105,6 +105,12 @@ The default subcommand is `classdiagram`. Running `swiftumlbridge` with no verb 
 warning: Sources/Grid.swift:2:25: a `[` nested more than 10 deep in other `[`. It and each such `[` after it in the file were read as spaces, with their `]`, as each one doubles the time a parse takes
 ```
 
+**Code nested more than 256 levels deep.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` around a piece of code. Past that it reads nothing more of the file as code, so no type, call or import that follows is in any diagram, and what came before is drawn. When the code nested that deep is itself a type, the unread text can show up as part of that type. A generic `<` counts as a level, but a chain of `<` alone is read whole: reading stops only at another kind of nesting inside it. Every subcommand then writes one line for each such file, in the same way, with the line and column where reading stopped:
+
+```
+warning: Sources/Table.swift:2:523: code nested more than 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` around it. The rest of the file, from here on, was not read as code, so the types, calls and imports in it are missing from the diagram
+```
+
 ---
 
 ### Formats by Subcommand
@@ -160,18 +166,18 @@ swiftumlbridge classdiagram [<paths>...] [options]
 
 | Argument | Type | Description |
 |---|---|---|
-| `<paths>...` | `[String]` | Zero or more paths to `.swift` files or directories to scan recursively. Defaults to the current directory. Ignored when `files.include` patterns are set in the config file. |
+| `<paths>...` | `[String]` | Zero or more paths to `.swift` files or directories to scan recursively. Defaults to the current directory. A file that several paths reach is read once, and a path to nothing gets a warning. Ignored when `files.include` patterns are set in the config file. |
 
 **Options:**
 
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `--config <path>` | `String?` | `nil` | Path to a custom `.swiftumlbridge.yml` file. When omitted, looks for `.swiftumlbridge.yml` in the current directory, then uses the built-in defaults. A file that cannot be used stops the run or is ignored with a warning; see [Configuration File Schema](#configuration-file-schema). |
-| `--exclude <path>...` | `[String]` | `[]` | File or directory paths to exclude. Takes precedence over positional path arguments. May be specified multiple times. |
+| `--exclude <path>...` | `[String]` | `[]` | File or directory paths or [patterns](#glob-pattern-syntax) to exclude, taken from the current directory, also with `--package`. Takes precedence over positional path arguments. May be specified multiple times. |
 | `--format <format>` | `DiagramFormat?` | `plantuml` | Diagram language. One of: `plantuml`, `mermaid`, `nomnoml`, `svg`. All four are native. Overrides the `format` field in the config file. See [Formats by Subcommand](#formats-by-subcommand). |
 | `--output <output>` | `ClassDiagramOutput?` | `browser` | Output destination. One of: `browser`, `browserImageOnly`, `consoleOnly`. |
 | `--sdk <path>` | `String?` | `nil` | macOS SDK path. With it, a stored property with no written type shows the type Swift infers (`var count = 0` is `~count : Int`); without it, only written types show. Each file is typechecked alone, so a type declared in another file stays unwritten. Typically `$(xcrun --show-sdk-path -sdk macosx)`. See [User Guide → Using an SDK Path](user-guide.md#using-an-sdk-path). |
-| `--package <path>` | `String?` | `nil` | Path to a `Package.swift` directory. Activates module-aware mode: each type is tagged with its SPM target and rendered with an additional module stereotype. Overrides positional `<paths>` arguments. A relative path is read against the current directory, with each `..` removed by text as `cd` reads it, so `../MyPackage` works from a sibling directory. |
+| `--package <path>` | `String?` | `nil` | Path to a `Package.swift` directory. Activates module-aware mode: each type is tagged with its SPM target and rendered with an additional module stereotype. Overrides positional `<paths>` arguments; `files.include`, `files.exclude` and `--exclude` choose among the files of the package's targets. A relative path is read against the current directory, with each `..` removed by text as `cd` reads it, so `../MyPackage` works from a sibling directory. |
 | `--show-extensions` | Flag | — | Show all extensions as separate nodes (overrides config file). |
 | `--merge-extensions` | Flag | — | Fold extension members into parent type nodes, and draw the conformances extensions declare from them (overrides config file). |
 | `--hide-extensions` | Flag | — | Remove all extensions from the diagram (overrides config file). |
@@ -180,7 +186,7 @@ swiftumlbridge classdiagram [<paths>...] [options]
 
 **Extension flags override `elements.showExtensions`.** If more than one is passed, the last one wins. With none, the config file decides, and without that key, extensions are shown as separate nodes.
 
-If the paths and the `files.include` / `files.exclude` / `--exclude` filters leave no Swift files, the command fails with an error.
+If the paths or the package, and the `files.include` / `files.exclude` / `--exclude` filters, leave no Swift files, the command fails with an error.
 
 **Examples:**
 
@@ -211,6 +217,9 @@ swiftumlbridge classdiagram Sources/ --merge-extensions
 # Module-aware diagram driven by an SPM package — each type is tagged with
 # its owning target. Positional <paths> are ignored when --package is set.
 swiftumlbridge classdiagram --package /path/to/MyPackage
+
+# The same without one target's files, from inside the package
+swiftumlbridge classdiagram --package . --exclude Sources/Mocks
 ```
 
 ---
@@ -250,15 +259,24 @@ swiftumlbridge sequence [<paths>...] --entry Type.method [options]
 
 | Call pattern | Resolved as |
 |---|---|
-| `self.method()` | Same type as caller |
-| `TypeName.method()` (uppercase receiver) | `TypeName` |
+| `self.method()`, `Self.method()` | Same type as caller |
+| `TypeName.method()` (uppercase receiver), `TypeName().method()` | `TypeName` |
 | `bareMethod()` (no receiver) | Same type as caller |
 | `variable.method()` (lowercase receiver) | Unresolved — emitted as a note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | Unresolved — emitted as a note |
 | Closure / complex expression call | Unresolved — emitted as a note |
+
+An enum case in a pattern and the condition of an `#if` aren't calls: see [Call resolution](#call-resolution).
 
 Unresolved calls appear in the diagram as notes rather than arrows and are not expanded further during traversal.
 
-**`await` detection:** Calls wrapped in an `await` expression are marked as async and rendered with a distinct arrow style.
+**`await` detection:** These calls are marked as async and rendered with a distinct arrow style:
+
+- The call that `await` is applied to, also when a property or an element of its result is read: `load()` in `await load()`, `await (load())` and `await load().count`. In `await (first(), second())` it is both.
+- The value of an `async let`, in the same way: `async let total = load()`.
+- Any other call that the `await` or `async let` covers, if its method has a body in the source and is declared `async`: `total()` in `await save(total())`.
+
+In `await Task { … }.value` and `await Counter().total` the property is what is waited for, so `Task` and `Counter()` aren't marked. Nor is a method of the calling type that is declared without `async`, if the `await` can be for something else: `size()` in `await (size(), load())` or `await size().value`.
 
 **Examples:**
 
@@ -561,7 +579,8 @@ A key the schema does not have, such as a misspelt `elemnts`, is ignored without
 files:
   include:
     # Glob patterns relative to the current directory. Absolute and ~ paths
-    # work too, but select only files under the current directory.
+    # work too, but select only files under the current directory, or with
+    # --package, files of the package's targets.
     # When non-empty, positional <paths> arguments are ignored.
     # Type: [String]  Default: []
     - "Sources/**/*.swift"
@@ -869,7 +888,7 @@ note right of EntryType: Unresolved: variableCall()
 | Arrow | Meaning |
 |---|---|
 | `->` | Synchronous call |
-| `->>` | Asynchronous call (wrapped in `await`) |
+| `->>` | Asynchronous call (`await` or `async let`) |
 
 Unresolved calls (variable-receiver, closures) appear as `note right of <Caller>: Unresolved: expr()` and are not expanded further. `<Caller>` is the type whose method made the call, so the note sits on that participant's lifeline, not on the message before it.
 
@@ -907,16 +926,26 @@ The sequence extractor uses SwiftSyntax to walk function bodies. Only statically
 
 | Source pattern | Resolved? | calleeType |
 |---|---|---|
-| `self.method()` | Yes | same as caller |
-| `TypeName.method()` (uppercase) | Yes | `TypeName` |
+| `self.method()`, `Self.method()` | Yes | same as caller |
+| `TypeName.method()` (uppercase), `TypeName().method()` | Yes | `TypeName` |
 | `bareMethod()` | Yes | same as caller |
 | `variable.method()` (lowercase) | No | `nil` — emitted as note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | No | `nil` — emitted as note |
 | `{ }()` or complex expression | No | `nil` — emitted as note |
+
+An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`. In a pattern, `.name()` and `Type.name()`, with or without values, are taken for enum cases, so a call to a static method written that way isn't drawn.
+
+A resolved call is followed into the method that it names, whether that is in the type's own body or in an extension, also for a nested type: from `Order`'s body inside `Shop` into `extension Shop.Order`, and back. A bare call and one to `self` or `Self` stay in the type around them, if it has the method.
+
+Any other call is matched by name, and nothing tells which type Swift means. If both a top-level `Order` and `Shop.Order` have a `log()`, the calls of both can be drawn for `Order.log()`. So can those of another type called `Order` for a bare `log()` that its own type doesn't declare, as when it is inherited.
+
+A nested type is drawn under the name that each call has for it, so one type can be two participants, `Order` and `Shop.Order`. The calls of a method that is followed come from the participant that the first call to it went to. The type of the entry is named as its method is declared: `Order` in its own body, `Shop.Order` in an extension.
 
 #### Sequence diagram limitations
 
 - **Variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved.
-- **No dynamic dispatch resolution.** Protocol method calls through an existential are treated as same-type calls.
+- **No dynamic dispatch resolution.** A call through a value of a protocol type is unresolved, like any other call to a value. A bare or `self` call to a protocol's method goes to the caller's own type, and isn't followed into the protocol's extension.
+- **Some methods aren't followed.** These are a superclass's, those in an extension written with the module's name (`extension MyApp.Shop.Order`), and those of a type called by a nested typealias's name.
 - **Entry point must exist.** If no functions match `Type.method` in the parsed sources, `SequenceScript.empty` is returned and the diagram is blank.
 - **Depth applies per unique caller.** Each `Type.method` pair is visited at most once, regardless of depth.
 
@@ -1019,7 +1048,7 @@ SwiftUMLBridge recognizes these Swift declaration kinds:
 | `extensionStruct` | `source.lang.swift.decl.extension.struct` | |
 | `typealias` | `source.lang.swift.decl.typealias` | |
 | `associatedtype` | `source.lang.swift.decl.associatedtype` | |
-| `actor` | `source.lang.swift.decl.actor` | Parses as `.class` in SourceKit 6.3 (see Known Limitations) |
+| `actor` | `source.lang.swift.decl.actor` | |
 | `macro` | `source.lang.swift.decl.macro` | PlantUML: `note` block; Mermaid: `%% macro:` comment |
 | `varInstance` | `source.lang.swift.decl.var.instance` | |
 | `varStatic` | `source.lang.swift.decl.var.static` | |
@@ -1082,7 +1111,7 @@ A type outside the diagram has no box of its own, so an edge to it ends on a dra
 
 Nomnoml writes the same edges child first, with its own arrows: `[Child] -:> [Parent]`, `[Type] --:> [Protocol]`, `[Extension] --> [Type]` and `[Outer] +- [Outer.Inner]`. An enum's or actor's supertypes use `-`, as in `[Suit] - [String]`. nomnoml reads a label only beside the arrow, so that is where it goes: `[Dog] -:> inherits [Animal]`. Each node is declared under the id its edges use, with the type's header as its title, as in `[<extension id=Dog0> Dog|~bark()]`.
 
-A conformance is labelled and styled as realization only when the sources declare the protocol, whether the diagram draws it or hides it: an edge to a hidden protocol, ending on its stand-in or on its name, is a conformance too. Where the diagram cannot tell what the name means, the edge is labelled and styled as inheritance, unless it ends on a protocol's own box. When a file sees a bare name in more than one target, as when the sources are read without `--package`, and they declare it as different kinds, the diagram cannot tell which one is meant. With `elements.showNestedTypes: false`, nested types are not looked up at all. And some names are not followed: a module-qualified one such as `MyModule.P` outside package mode, a typealias of a composition such as `typealias PR = P & R`, and a chain of more than eight typealiases. A conformance to one the sources do not declare, such as `Codable`, is labelled and styled as inheritance: `struct User: Codable` gives `Codable <|-- User : inherits`. SVG class diagrams honour `relationships.inheritance.exclude` and `relationships.realize.exclude`, but not relationship labels, styles or `dependency.exclude`.
+A conformance is labelled and styled as realization only when the sources declare the protocol, whether the diagram draws it or hides it: an edge to a hidden protocol, ending on its stand-in or on its name, is a conformance too. Where the diagram cannot tell what the name means, the edge is labelled and styled as inheritance, unless it ends on a protocol's own box. When a file sees a bare name in more than one target, as when the sources are read without `--package`, and they declare it as different kinds, the diagram cannot tell which one is meant. With `elements.showNestedTypes: false`, nested types are not looked up at all. And a module-qualified name, such as `MyModule.P`, is not followed outside package mode. A typealias is followed to its type, and one of a composition to each part: after `typealias PR = P & R`, `struct S: PR` has an arrow to `P` and one to `R`. Excluding `PR` hides both. A type named through such a typealias, as `PR.Inner`, is not followed. A conformance to one the sources do not declare, such as `Codable`, is labelled and styled as inheritance: `struct User: Codable` gives `Codable <|-- User : inherits`. SVG class diagrams honour `relationships.inheritance.exclude` and `relationships.realize.exclude`, but not relationship labels, styles or `dependency.exclude`.
 
 Each declaration draws its supertype edges from its own box, with its own kind's arrow: `<|--` from a class or struct, `<|..` from a protocol, `<..` from an extension and `--` from an enum or actor. A supertype the sources declare as a protocol takes `<|..` from any of them. So `struct User {}` with `extension User: Codable {}` gives `Codable <.. User0 : inherits`, from the extension's box, and when two `#if` branches each declare `class PlatformView`, each box draws its own superclass. Nomnoml's arrows for the same are `-:>`, `--:>`, `-->` and `-`.
 
@@ -1657,6 +1686,9 @@ func getFiles(for paths: [String], in directory: String) -> [URL]
 
 // Recursively collect all .swift files under a URL
 func getFiles(for url: URL) -> [URL]
+
+// The paths, as written, that name no file or directory
+func missingPaths(among paths: [String], in directory: String) -> [String]
 ```
 
 ---
@@ -2029,11 +2061,11 @@ public struct CallEdge: Sendable, Hashable
 A single directed call relationship extracted from a function body by `CallGraphExtractor`.
 
 ```swift
-public let callerType: String     // Type that contains the calling method
+public internal(set) var callerType: String     // Type that contains the calling method
 public let callerMethod: String   // Name of the calling method
-public let calleeType: String?    // Type of the callee; nil when unresolved
+public internal(set) var calleeType: String?    // Type of the callee; nil when unresolved
 public let calleeMethod: String   // Name of the called method
-public let isAsync: Bool          // true when the call is wrapped in `await`
+public internal(set) var isAsync: Bool // true for a call that `await` or `async let` waits for
 public let isUnresolved: Bool     // true when the callee type cannot be statically determined
 ```
 
@@ -2301,6 +2333,9 @@ public init(name: String, targets: [SPMTargetDescription])
 
 // Build a [absoluteFilePath: moduleName] map across all non-test targets.
 public func sourceFileToModuleMap(packageRoot: URL) -> [String: String]
+
+// The package with only the source files the globs choose, which start at `directory`.
+public func choosingSources(honoring fileOptions: FileOptions?, packageRoot: URL, in directory: String) -> Self
 ```
 
 ---
@@ -2396,13 +2431,21 @@ Subsystem: `name.JosephCursio.SwiftUMLBridge`
 public enum SourceReadNotices
 ```
 
-What the parsers were not given as written: so far, each file whose `[` nested more than 10 deep were read as spaces (see [Root Command](#root-command)). Each notice is one line, `<file>:<line>:<column>: <what was done>`. A file read by several passes gives one notice, and each is also logged through `BridgeLogger` as a warning.
+What the parsers did not read as written: each file whose `[` nested more than 10 deep were read as spaces, and each whose rest was not read after code nested more than 256 levels deep (see [Root Command](#root-command)). Each notice is one line, `<file>:<line>:<column>: <what was done>`. A file read by several passes gives one notice, and each is also logged through `BridgeLogger` as a warning.
 
 A run that binds `collector` gets the notices its own parses find, and no other run's, so two runs at once (two Studio windows) each get their own. A parse on the Bridge's big-stack parsing thread records into the caller's collector too. A detached task takes no task-locals from the task that starts it, so bind the collector inside it. Without a collector, the notices are kept for the whole process until `drain()`, which is how the CLI reads them.
 
 ```swift
 @TaskLocal static var collector: SourceReadNoticeCollector?   // where the current task's notices go
 static func drain() -> [String]   // the notices recorded with no collector since the last call, in the order found; clears them
+```
+
+```swift
+public enum Kind: CaseIterable, Sendable {   // SourceReadNotices.Kind
+    case restOfFileUnread       // nothing from the notice's place to the end of the file was read
+    case bracketsReadAsSpaces   // the `[` nested more than 10 deep were read as spaces
+    public init?(notice: String)   // the kind of one of the notices, or nil for other text
+}
 ```
 
 ```swift

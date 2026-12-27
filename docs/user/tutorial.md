@@ -380,7 +380,7 @@ Open it in the browser:
 swiftumlbridge sequence Sources/ --entry ClassDiagramGenerator.generateScript
 ```
 
-planttext.com opens with the sequence diagram. Each arrow represents a single method call found in a function body. Solid arrows (`->`) are synchronous; open arrows (`->>`) are async calls wrapped in `await`.
+planttext.com opens with the sequence diagram. Each arrow represents a single method call found in a function body. Solid arrows (`->`) are synchronous; open arrows (`->>`) are async calls, with `await` or in an `async let`.
 
 > **Reading the diagram:** Each row shows one call. `A -> B : method()` means the method `method` on type `B` was called from type `A`. Note lines beginning with `note right of` are calls that could not be resolved statically (e.g., variable-receiver calls), each beside the type that made the call.
 
@@ -914,4 +914,4 @@ History entries record the diagram name, mode, format, and timestamp, and persis
 - Read the [Studio User Guide](studio-user-guide.md) for full documentation of the macOS app, including Explorer Mode, Developer Mode, Pro features, and architecture change tracking.
 - Read the [User Guide](user-guide.md) for full documentation of every CLI flag and option, including the complete `classdiagram`, `sequence`, `deps`, `activity`, and `state` subcommand references.
 - Read the [Reference Guide](reference.md) for the complete YAML schema, all themes, all element kinds, relationship style options, diagram format details, and the full framework API (`DependencyGraphGenerator`, `SequenceDiagramGenerator`, `CallGraph`, `CallEdge`, `DiagramOutputting`).
-- Check the [Known Limitations](user-guide.md#known-limitations) section for current constraints (actor stereotypes, class-diagram async/throws labeling, sequence diagram variable-receiver resolution).
+- Check the [Known Limitations](user-guide.md#known-limitations) section for current constraints (`async` and `throws` in class diagrams, sequence diagram variable-receiver resolution).

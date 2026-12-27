@@ -85,11 +85,11 @@ Pass `--depth 1` first to confirm the entry method itself is being found. If dep
 
 The static call-graph resolver only resolves three patterns:
 
-- `self.method()` — bound to the caller's type
-- `TypeName.method()` (uppercase first letter) — bound to that type
+- `self.method()` or `Self.method()` — bound to the caller's type
+- `TypeName.method()` (uppercase first letter) or `TypeName().method()` — bound to that type
 - `bareMethod()` (no receiver) — bound to the caller's type
 
-`localVariable.method()` or `parameterName.method()` cannot be resolved without type inference. These calls appear as notes and are not expanded. There is no flag to "fix" this — refactor the call site to one of the three resolvable forms, or accept the notes as documentation of indirection.
+`localVariable.method()`, `parameterName.method()` or `TypeName.make().method()` cannot be resolved without type inference. These calls appear as notes and are not expanded. There is no flag to "fix" this — refactor the call site to one of the three resolvable forms, or accept the notes as documentation of indirection.
 
 ### A member named with a keyword is not matched with its declaration
 
@@ -106,6 +106,12 @@ Each reference is now matched with its declaration, so each diagram has what the
 The file at that line has a chain of `[`, each inside the one before, more than 10 deep. SwiftParser (since swift-syntax 602) and SourceKit take time that doubles with each `[` in such a chain, so every `[` nested more than 10 deep, and the `]` that closes it, was read as a space. The diagram is still drawn, and everything else in the file is read. Only a type written that deep looks different, with spaces where those brackets were. Brackets in comments and string literals are not counted.
 
 To keep a type's full text, write it with fewer levels, for example through a `typealias` for an inner level.
+
+### `warning: …: code nested more than 256 levels deep` on stderr
+
+The file has code inside more than 256 levels of `(`, `[`, `{`, generic `<` and `#if` at that line and column. SwiftParser stops following nesting there and reads nothing more of the file, so every type, call and import after that point is missing from the diagram. What came before it is drawn. A file nested this deep is usually generated.
+
+To have the rest read, move the deeply nested code to the end of the file or into a file of its own, or split the expression up. In 1.2.0, the rest of the file is left out without a warning. In 1.1.0 and earlier, the command can crash on such a file.
 
 ### A diagram never appears for a file with deeply nested arrays
 
@@ -183,10 +189,12 @@ If you have a mixed project, point `er` at every relevant root in one invocation
 
 ### `classdiagram` exits with "No Swift files were found"
 
-The paths you passed, filtered by the config's `files.include` / `files.exclude` and any `--exclude` flags, left nothing to parse. Check, in order:
+The paths or the package you passed, filtered by the config's `files.include` / `files.exclude` and any `--exclude` flags, left nothing to parse. Check, in order:
 
 - **`files.include` matches nothing.** The patterns are globs relative to the **current working directory**, not the config file's directory or a positional path, and once any are set the positional paths are ignored (see [Positional paths are ignored](#positional-paths-are-ignored)). Run from the directory the patterns were written for.
 - **An exclusion covers everything.** `--exclude` replaces the config's `files.exclude` rather than adding to it, and either one removes a file even when `files.include` selects it.
+- **The path is wrong.** A warning above the error, such as `warning: Sorces: no such file or directory`, names each path to nothing.
+- **With `--package`, the patterns are for another directory.** They start at the current working directory there too, not at the package. The package's test targets are never read.
 - **The path holds no Swift files.** Only `.swift` sources are collected; hidden directories and package bundles are skipped.
 
 Before this was an error, the same run printed a diagram of every Swift file under the working directory — the files the filters had just ruled out.
@@ -195,13 +203,9 @@ Before this was an error, the same run printed a diagram of every Swift file und
 
 ## Diagram Quality
 
-### Actors are rendered as `<<class>>` instead of `<<actor>>`
-
-Known SourceKit limitation. SourceKit on macOS 26 reports `actor` declarations as `source.lang.swift.decl.class`. The internal `ElementKind.actor` case is wired up — actors will appear with the correct stereotype as soon as SourceKit reports them distinctly.
-
 ### `async` and `throws` are missing from member labels in class diagrams
 
-Class diagram labels come from SourceKit's `key.typename`, which holds the return type only, not the full signature. **Sequence** diagrams *do* detect `await` correctly (via SwiftSyntax) and render async edges distinctly — use a sequence diagram if calling conventions matter.
+Only PlantUML shows them, after the method's name: `load async throws`. Mermaid, Nomnoml and SVG leave them out, so use `--format plantuml` to see them. **Sequence** diagrams draw a call with `await` or in an `async let` with its own arrow in every format.
 
 ### Diagram is too busy
 

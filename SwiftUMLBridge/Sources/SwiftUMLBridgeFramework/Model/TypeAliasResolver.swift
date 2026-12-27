@@ -66,16 +66,8 @@ struct TypeAliasResolver {
     func entryTypes(of name: String) -> [String] {
         var types: [String] = []
         func add(_ type: String, from scope: DeclarationScope) {
-            var spelled = type
-            // Each step reads one more first part, however many a chain of aliases takes (#248). The
-            // same first part read through its alias again is a cycle, which Swift rejects:
-            // `A.Y`, `B.X.Y`, `A.Y.X.Y`. Dropping the writer's own module shortens the name.
-            var aliasFirsts: Set<Substring> = []
-            while true {
-                if !types.contains(spelled) { types.append(spelled) }
-                guard let next = respelled(spelled, from: scope), next.name != spelled else { return }
-                if next.throughAlias, !aliasFirsts.insert(spelled.prefix { $0 != "." }).inserted { return }
-                spelled = next.name
+            for spelled in spellings(of: type, from: scope) where !types.contains(spelled) {
+                types.append(spelled)
             }
         }
         let anywhere = DeclarationScope(filePath: nil, module: nil)
@@ -93,6 +85,32 @@ struct TypeAliasResolver {
         }
         if !types.contains(name) { types.append(name) }
         return types
+    }
+
+    /// `name`, written in `file`, once every typealias that it starts with is read
+    /// (`respelled(_:from:)`): `Shop.Order` for `O.Order` after `typealias O = Shop`. A module in
+    /// front stays: `Notification` in `Notification.Name` is a type that the project doesn't
+    /// declare, and can't be told from the project's own module.
+    func spelledOut(_ name: String, in file: URL?, imports: Set<String>?) -> String {
+        guard lookup != nil, name.contains(".") else { return name }
+        let scope = DeclarationScope(filePath: file?.path, module: nil, imports: imports)
+        return spellings(of: name, from: scope, droppingModule: false).last ?? name
+    }
+
+    /// `name`, then what it comes to with each first part read (`respelled(_:from:)`), however many
+    /// a chain of aliases takes (#248). The same first part read through its alias again is a cycle,
+    /// which Swift rejects: `A.Y`, `B.X.Y`, `A.Y.X.Y`. Dropping the writer's own module shortens the
+    /// name.
+    private func spellings(
+        of name: String, from scope: DeclarationScope, droppingModule: Bool = true
+    ) -> [String] {
+        var spellings = [name]
+        var aliasFirsts: Set<Substring> = []
+        while let last = spellings.last, let next = respelled(last, from: scope), next.name != last {
+            if next.throughAlias ? !aliasFirsts.insert(last.prefix { $0 != "." }).inserted : !droppingModule { break }
+            spellings.append(next.name)
+        }
+        return spellings
     }
 
     /// `name` with its first part read as Swift reads it where `scope` writes it: through the
@@ -169,6 +187,35 @@ struct TypeAliasResolver {
     /// (`TypeLookup.extendedType(of:)`); `nil` for a type outside the project.
     func extendedTypeModule(of anExtension: SyntaxStructure) -> String? {
         lookup?.extendedType(of: anExtension)?.scope.module
+    }
+
+    /// `supertypes` with each one that means a typealias of a composition replaced by its parts,
+    /// each read where the typealias is declared: after `typealias Person = Named & Aged`,
+    /// `struct User: Person` has an edge to each, as `struct User: Named & Aged` has (#327). A part
+    /// that is such a typealias itself is split too. One that `isExcluded` holds for goes with all
+    /// its parts, so excluding `Person` hides both edges. Each is split once: its parts would
+    /// repeat, and a cycle, which Swift rejects, would never end.
+    func splittingCompositions(
+        in supertypes: [SyntaxStructure.CarriedSupertype],
+        unless isExcluded: (SyntaxStructure.CarriedSupertype) -> Bool
+    ) -> [SyntaxStructure.CarriedSupertype] {
+        guard let lookup else { return supertypes }
+        var split: [SyntaxStructure.CarriedSupertype] = []
+        var followed: Set<ObjectIdentifier> = []
+        // A stack rather than a call a level, so nesting takes no more of the thread's.
+        var pending = Array(supertypes.reversed())
+        while let next = pending.popLast() {
+            guard let name = next.supertype.name?.removeAngleBracketsWithContent(),
+                  let composition = lookup.composition(named: name, from: next.scope) else {
+                split.append(next)
+                continue
+            }
+            guard !isExcluded(next), followed.insert(composition.declaration).inserted else { continue }
+            pending += (composition.compositionParts ?? []).reversed().map {
+                SyntaxStructure.CarriedSupertype(supertype: SyntaxStructure(name: $0), scope: composition.scope)
+            }
+        }
+        return split
     }
 
     /// Whether `patterns` exclude the supertype edge to `supertype`, written in `scope`: by the

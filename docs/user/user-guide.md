@@ -296,6 +296,8 @@ Multiple `--exclude` values are supported:
 swiftumlbridge classdiagram Sources/ --exclude Sources/Generated/ --exclude Sources/Stubs/
 ```
 
+A file that two paths reach, as in `classdiagram Sources Sources/App`, is read once. A path to nothing gets a warning on stderr.
+
 If the paths, `files.include`, and the exclusions leave no Swift files at all, `classdiagram` exits with an error. See [Troubleshooting](troubleshooting.md#classdiagram-exits-with-no-swift-files-were-found).
 
 ### Choosing a Diagram Format
@@ -407,6 +409,10 @@ swiftumlbridge classdiagram --package /path/to/MyPackage --format mermaid --outp
 
 `--package` overrides any positional `<paths>` arguments — the file list is derived from each target's `sources` array, and the files are read in path order, so the same package gives the same diagram on every run. Test targets are excluded.
 
+`files.include`, `files.exclude` and `--exclude` choose among those files. Their patterns start at the current directory, not at the package: from inside the package, `--package . --exclude Sources/Mocks`, and from beside it, `--package MyPackage --exclude MyPackage/Sources/Mocks`. A leading `**` starts there too, so for a package elsewhere write `--exclude '../MyPackage/**/Mocks/**'`. A type that only a left-out file declares is drawn as one from outside the package.
+
+A `.swiftumlbridge.yml` in the current directory applies as well: `include: ["Sources/**/*.swift"]` leaves out a target with a path outside `Sources`, and every file of a package elsewhere. `--config /dev/null` turns it off, and `--verbose` prints the filters in use.
+
 Without `--package`, nothing says which module a file belongs to. When several files declare a type of one name, an edge ends on the type in the writer's file, else on the one whose file shares the most leading directories with the writer's. Of those sharing equally, it ends on a type other targets can see in a SwiftPM target the writer's file imports, such as `Sources/ModB` after `import ModB`, else on the first read, a protocol coming before other types and a typealias after them. Among same-named members that extensions add, a dotted name such as `Foo.X` keeps those of the `Foo` it starts at where the writer stands, and a `public` member of that `Foo`'s body comes before an extension's in another directory. That keeps a scan of several packages' edges within each package when each package is its own directory tree, but it is a guess: a directory's name only suggests a module, and only `--package` knows each file's module.
 
 ---
@@ -462,17 +468,22 @@ The extractor analyzes each `FunctionCallExprSyntax` node found in a function bo
 
 | Call pattern | Resolution |
 |---|---|
-| `self.method()` | Resolved — same type as caller |
-| `TypeName.method()` (uppercase first letter) | Resolved — `TypeName` |
+| `self.method()`, `Self.method()` | Resolved — same type as caller |
+| `TypeName.method()` (uppercase first letter), `TypeName().method()` | Resolved — `TypeName` |
 | `bareMethod()` (no receiver) | Resolved — same type as caller |
 | `variable.method()` (lowercase first letter) | Unresolved — emitted as a note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | Unresolved — emitted as a note |
 | Closure call or complex expression | Unresolved — emitted as a note |
+
+An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`.
+
+A nested type is drawn under the name that each call has for it. If some calls say `Order` and others `Shop.Order`, the diagram has a participant for each.
 
 Calls inside free functions (not inside a type declaration) are skipped — there is no `callerType` to assign to them.
 
 ### Async Calls
 
-When a call expression is wrapped in `await`, it is marked `isAsync = true` and rendered with a distinct arrow:
+A call that `await` is applied to, or that is the value of an `async let`, is marked `isAsync = true` and rendered with a distinct arrow:
 
 | Format | Sync arrow | Async arrow |
 |---|---|---|
@@ -483,9 +494,12 @@ When a call expression is wrapped in `await`, it is marked `isAsync = true` and 
 // Source — detected as async
 func process() async {
     await self.flush()       // isAsync = true
+    async let size = count() // isAsync = true
     self.log("done")         // isAsync = false
 }
 ```
+
+Any other call that the `await` covers, such as `total()` in `await save(total())`, is asynchronous if its method has a body in the source and is declared `async`. See [`await` detection](reference.md#sequence) for the details.
 
 ### Unresolved Calls
 
@@ -1002,7 +1016,7 @@ Each Swift type appears as a node with a stereotype indicating its kind.
 | `protocol` | `<<protocol>>` | `class "Name" as Alias <<(P,color) protocol>>` | `class Alias["Name"] { <<protocol>> }` |
 | `enum` | `<<enum>>` | `class "Name" as Alias <<(E,color) enum>>` | `class Alias["Name"] { <<enum>> }` |
 | `extension` | `<<extension>>` | `class "Name" as Alias <<(X,color) extension>>` | `class Alias["Name"] { <<extension>> }` |
-| `actor` | `<<class>>` (limitation) | Same as class | Same as class |
+| `actor` | `<<actor>>` | `class "Name" as Alias <<(A,color) actor>>` | `class Alias["Name"] { <<actor>> }` |
 | `macro` | — | `note as Name ...` | `%% macro: Name` comment |
 
 ### Relationships
@@ -1048,17 +1062,15 @@ A few things render differently between PlantUML and Mermaid:
 
 ## Known Limitations
 
-**Actors appear as classes.** SourceKit 6.3 on macOS 26 reports `actor` declarations with kind `source.lang.swift.decl.class`. Actors are included in class diagrams but show the `<<class>>` stereotype instead of `<<actor>>`. The internal `ElementKind.actor` case is ready for when SourceKit is updated.
-
-**`async` and `throws` labels are not shown in class diagrams.** SourceKit's `key.typename` field is the method return type, not the full signature. Class diagram member labels do not include `async` or `throws` annotations. Note: the sequence diagram extractor _does_ correctly detect `await`-wrapped calls using SwiftSyntax, so async calls are distinguished in sequence diagrams.
+**Only PlantUML class diagrams show `async` and `throws`.** PlantUML writes them after a method's name, as in `load async throws`. Mermaid, Nomnoml and SVG leave them out. Sequence diagrams draw calls with `await` or in an `async let` with a distinct arrow in every format.
 
 **Macros parsed as their underlying type in class diagrams.** `@Observable`, `@Bindable`, and similar attribute macros expand to their synthesized type (class/struct), not as `source.lang.swift.decl.macro`.
 
-**Sequence diagram: variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved. These calls appear as notes (`Unresolved: doWork()`) and are not expanded further. Only `self.x()`, `TypeName.x()`, and bare `x()` calls are resolved.
+**Sequence diagram: variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved. These calls appear as notes (`Unresolved: doWork()`) and are not expanded further. Only `self.x()`, `Self.x()`, `TypeName.x()`, `TypeName().x()` and bare `x()` calls are resolved.
 
 **Sequence diagram: entry point must exist.** If no function matches `TypeName.methodName` exactly in the parsed sources, the diagram is empty.
 
-**A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so nothing after that point, whether declarations, calls or imports, appears in any diagram. The parse still completes, and what came before it is drawn.
+**A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so no declaration, call or import after that point is in any diagram. The parse still completes, and what came before it is drawn. When the code nested that deep is itself a type, the unread text can show up as part of that type. A generic `<` counts as a level, but a chain of `<` alone is read whole: reading stops only at another kind of nesting inside it. Each command prints a warning on stderr naming the file, and the line and column where reading stopped (see [CLI Reference → Root Command](reference.md#root-command)).
 
 **A `[` nested more than 10 deep in other `[` is read as a space.** In a chain of `[` such as `[[[1]]]` or `[[[Int]]]`, SwiftParser (since swift-syntax 602) and SourceKit take time that doubles with each `[`: a 26-deep chain took 14 s, and a 248-deep one never finished. So each `[` nested more than 10 deep, and the `]` that closes it, is read as a space, and the rest of the file is read as usual. A type written that deep shows spaces where those brackets were. Each command prints a warning on stderr naming the file, line and column (see [CLI Reference → Root Command](reference.md#root-command)).
 

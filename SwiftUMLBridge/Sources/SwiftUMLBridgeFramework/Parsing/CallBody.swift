@@ -50,11 +50,17 @@ struct CallBody: Sendable, Hashable {
     /// Every type around it, outermost first, joined with `.`: `OB.IB` for a method in `IB`'s
     /// body inside `OB`, and an extension's name as it is filed.
     let path: String
+    /// `path` with the name of an extension spelled out (`TypeAliasResolver.spelledOut`), so every
+    /// method of one type has the same: `Shop.Order` for one in `extension Shop.Order`, in
+    /// `extension O.Order` after `typealias O = Shop`, and in `Order`'s own body (#337).
+    let wholePath: String
     /// How many types are around it: 1 for a top-level type's body or an extension.
     let depth: Int
     let method: String
     /// Its parameters, which tell the overload a call means.
     let parameters: [CallParameter]
+    /// Whether it is declared `async`.
+    let isAsync: Bool
     /// Whether `Type.method` can name it from outside a body: a member, of a type that is not
     /// local to a body. Only such a body can be an entry, or be reached by a call through its name.
     let isNameable: Bool
@@ -63,6 +69,11 @@ struct CallBody: Sendable, Hashable {
     let localType: String?
 
     var identifier: String { Self.identifier(file: file, offset: offset) }
+
+    /// Whether a call with argument `labels` can mean this, as it can when they aren't known.
+    func accepts(_ labels: [String]?) -> Bool {
+        labels.map { CallParameter.accepts(parameters, labels: $0) } ?? true
+    }
 
     /// What tells a declaration from every other: its file and where it starts.
     static func identifier(file: URL?, offset: Int) -> String {

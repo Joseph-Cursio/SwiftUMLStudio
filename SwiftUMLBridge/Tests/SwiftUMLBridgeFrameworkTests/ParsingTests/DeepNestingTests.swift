@@ -20,6 +20,14 @@ struct DeepNestingTests {
         String(repeating: "f(", count: depth) + "0" + String(repeating: ")", count: depth)
     }
 
+    /// The class diagram of a source nested past the cap. That records a notice (#307), kept here
+    /// from the process-wide list, which `NestedSquareBracketTests` checks.
+    private static func classDiagram(_ source: String) -> String {
+        SourceReadNotices.$collector.withValue(SourceReadNoticeCollector()) {
+            ClassDiagramGenerator().generateScript(for: source, with: Configuration(format: .plantuml)).text
+        }
+    }
+
     private func temporaryFile(_ source: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("deep-nesting-\(UUID().uuidString).swift")
@@ -146,10 +154,7 @@ struct DeepNestingTests {
     @Test("the nesting cap is 256 levels, the struct's brace included")
     func capIs256Levels() {
         func readsAfter(_ depth: Int) -> Bool {
-            ClassDiagramGenerator().generateScript(
-                for: "struct S {\n    let x = \(Self.nestedCalls(depth))\n}\nstruct After {}\n",
-                with: Configuration(format: .plantuml)
-            ).text
+            Self.classDiagram("struct S {\n    let x = \(Self.nestedCalls(depth))\n}\nstruct After {}\n")
                 .contains("as After ")
         }
         #expect(readsAfter(255))
@@ -161,10 +166,7 @@ struct DeepNestingTests {
     @Test("past the nesting cap the parse still ends, and keeps what came before")
     func pastTheCap() {
         let depth = ParsingStack.maximumNestingLevel * 4
-        let text = ClassDiagramGenerator().generateScript(
-            for: "struct Before {}\nstruct S {\n    let x = \(Self.nestedCalls(depth))\n}\n",
-            with: Configuration(format: .plantuml)
-        ).text
+        let text = Self.classDiagram("struct Before {}\nstruct S {\n    let x = \(Self.nestedCalls(depth))\n}\n")
         #expect(text.contains("as Before "), "\(text)")
     }
 }

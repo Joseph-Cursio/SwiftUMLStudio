@@ -586,7 +586,7 @@ A conformance to a protocol the sources do not declare, such as `Codable`, is la
 
 The SVG canvas draws a conformance like inheritance, with a solid line and a hollow triangle. The exception is a supertype that an extension adds, which is dashed with an open arrowhead. An extension's box also has a dashed edge with an open arrowhead to the type it extends, as the `<..` arrow does, so the layout places each extension above its type. The canvas draws no edge to a type the diagram does not declare, so `struct User: Codable` alone is a lone `User` box, and an extension of `String` has no edge.
 
-Stereotypes identify the Swift construct: `<<class>>`, `<<struct>>`, `<<protocol>>`, `<<enum>>`, `<<extension>>`.
+Stereotypes identify the Swift construct: `<<class>>`, `<<struct>>`, `<<protocol>>`, `<<enum>>`, `<<actor>>`, `<<extension>>`.
 
 ### Sequence Diagram
 
@@ -595,7 +595,7 @@ Participants are the types involved in the call chain. Each arrow is a call:
 | Arrow | Meaning |
 |---|---|
 | `->` (PlantUML) / `->>` (Mermaid) | Synchronous call |
-| `->>` (PlantUML) / `-->>` (Mermaid) | `await`-prefixed (async) call |
+| `->>` (PlantUML) / `-->>` (Mermaid) | Async call (`await` or `async let`) |
 
 Calls that cannot be resolved statically (e.g., `dependency.doWork()` where `dependency` is a variable) appear as **notes** in the diagram rather than arrows.
 
@@ -772,13 +772,11 @@ Toggle this in the Snapshots section of the Explorer sidebar.
 
 **The App Store build cannot load Swift Packages.** It needs calls the App Sandbox forbids. See [App Store and Direct Download Builds](#app-store-and-direct-download-builds) for the full comparison.
 
-**Actors appear as classes.** SourceKit 6.3 on macOS 26 reports `actor` declarations with kind `source.lang.swift.decl.class`. Actor types are included in class diagrams but show the `<<class>>` stereotype.
-
-**`async` and `throws` not shown in class diagrams.** Class diagram member labels omit `async`/`throws` annotations. Sequence diagrams correctly distinguish `await`-wrapped calls with a distinct arrow.
+**Only PlantUML class diagrams show `async` and `throws`.** PlantUML writes them after a method's name. Mermaid, Nomnoml and the SVG canvas leave them out. Sequence diagrams draw calls with `await` or in an `async let` with a distinct arrow.
 
 **Variable-receiver calls are unresolved in sequence diagrams.** `dep.doWork()` where `dep` is a local variable or parameter cannot be resolved statically. Such calls appear as notes in the diagram, beside the type that made the call, and are not expanded further.
 
-**A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so nothing after that point, whether declarations, calls or imports, appears in any diagram. The parse still completes, and what came before it is drawn.
+**A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so no declaration, call or import after that point is in any diagram. The parse still completes, and what came before it is drawn. When the code nested that deep is itself a type, the unread text can show up as part of that type. A generic `<` counts as a level, but a chain of `<` alone is read whole: reading stops only at another kind of nesting inside it. When that happens to a selected file, a banner above the diagram, **Part of a file is missing from this diagram**, lists each such file with the line and column where reading stopped.
 
 **A `[` nested more than 10 deep in other `[` is read as a space.** In a chain of `[` such as `[[[1]]]` or `[[[Int]]]`, SwiftParser (since swift-syntax 602) and SourceKit take time that doubles with each `[`: a 26-deep chain took 14 s, and a 248-deep one never finished. So each `[` nested more than 10 deep, and the `]` that closes it, is read as a space, and the rest of the file is read as usual. A type written that deep shows spaces where those brackets were. When a selected file was read so, a banner above the diagram, **Deeply nested brackets read as spaces**, lists each such file with the line and column of its first cut bracket.
 

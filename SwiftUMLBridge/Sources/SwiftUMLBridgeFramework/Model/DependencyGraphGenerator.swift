@@ -124,6 +124,8 @@ public struct DependencyGraphGenerator: DependencyGraphGenerating, Sendable {
     /// (`TypeAliasResolver.resolveReadingModules(_:from:)`), and an extension's end is the type
     /// it extends, as the class diagram finds it, so `extension ModB.Base` is ModB's `Base`, and
     /// `extension Alias`, for an alias of a package type, that type. Loose files carry no tags.
+    /// A supertype written through a typealias of a composition is an edge to each part (#327), and
+    /// a declaration has one edge to a type, though two of its compositions share it.
     private func typeEdges(
         from items: [SyntaxStructure],
         configuration: Configuration,
@@ -138,13 +140,22 @@ public struct DependencyGraphGenerator: DependencyGraphGenerating, Sendable {
             let fromDeclaring = owners == nil ? nil : isExtension ? aliases.extendedTypeModule(of: item) : item.module
             let fromName = owners != nil && isExtension ? aliases.extendedTypeName(of: item) ?? basis.name : basis.name
             let fromModule = owners.flatMap { fromDeclaring ?? $0.extendingModule(of: basis.name) }
-            for parent in basis.inheritedTypes {
-                guard let parentName = supertypeName(
-                    of: parent, in: item, aliases: aliases, configuration: configuration, readingModules: owners != nil
-                ) else { continue }
-                let toDeclaring = owners == nil ? nil : parent.name.flatMap {
-                    aliases.declaringModule(of: $0, from: DeclarationScope(of: item))
+            let endName = { (parent: SyntaxStructure.CarriedSupertype) in
+                supertypeName(
+                    of: parent, aliases: aliases, configuration: configuration, readingModules: owners != nil
+                )
+            }
+            let scope = DeclarationScope(of: item)
+            let parents = aliases.splittingCompositions(
+                in: basis.inheritedTypes.map { SyntaxStructure.CarriedSupertype(supertype: $0, scope: scope) }
+            ) { endName($0) == nil }
+            var ends: Set<[String?]> = []
+            for parent in parents {
+                guard let parentName = endName(parent) else { continue }
+                let toDeclaring = owners == nil ? nil : parent.supertype.name.flatMap {
+                    aliases.declaringModule(of: $0, from: parent.scope)
                 }
+                guard ends.insert([parentName, toDeclaring]).inserted else { continue }
                 edges.append(PackageTypeEdge(
                     edge: DependencyEdge(
                         from: fromName,
@@ -161,23 +172,21 @@ public struct DependencyGraphGenerator: DependencyGraphGenerating, Sendable {
         return edges
     }
 
-    /// The name `item`'s edge to its supertype `parent` ends on: the type it comes to where
-    /// `item` writes it, so `struct S: Q` after `typealias Q = Proto` ends on `Proto` (#125).
+    /// The name an edge to the supertype `parent` ends on: the type it comes to where it is
+    /// written, so `struct S: Q` after `typealias Q = Proto` ends on `Proto` (#125).
     /// `nil` when the name as written, or the type it comes to, is excluded. `readingModules`
     /// reads a module qualifier, for a package's ends.
     private func supertypeName(
-        of parent: SyntaxStructure,
-        in item: SyntaxStructure,
+        of parent: SyntaxStructure.CarriedSupertype,
         aliases: TypeAliasResolver,
         configuration: Configuration,
         readingModules: Bool
     ) -> String? {
-        guard let written = parent.name, !shouldExclude(name: written, configuration: configuration) else {
+        guard let written = parent.supertype.name, !shouldExclude(name: written, configuration: configuration) else {
             return nil
         }
-        let scope = DeclarationScope(of: item)
         let resolved = readingModules
-            ? aliases.resolveReadingModules(written, from: scope) : aliases.resolve(written, from: scope)
+            ? aliases.resolveReadingModules(written, from: parent.scope) : aliases.resolve(written, from: parent.scope)
         return shouldExclude(name: resolved, configuration: configuration) ? nil : resolved
     }
 

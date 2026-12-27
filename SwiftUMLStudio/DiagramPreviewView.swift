@@ -33,10 +33,12 @@ struct DiagramPreviewView: View {
         ) {
             LayoutFallbackBanner(reason: reason)
         }
-        if let places = SourceReadNoticeBanner.places(
-            for: viewModel.sourceReadNotices, isGenerating: viewModel.isGenerating
-        ) {
-            SourceReadNoticeBanner(places: places)
+        ForEach(SourceReadNotices.Kind.allCases, id: \.self) { kind in
+            if let places = SourceReadNoticeBanner.places(
+                for: viewModel.shownReadNotices, of: kind, isGenerating: viewModel.isGenerating
+            ) {
+                SourceReadNoticeBanner(kind: kind, places: places)
+            }
         }
     }
 

@@ -3,12 +3,11 @@
 /// The edges `buildClassDiagram` collects before every node exists, and the node ids it hands
 /// out, kept apart so the builder itself stays a readable size.
 extension LayoutGraphBuilder {
-    /// What a `PendingEdge` is, for telling a merged extension's repeated conformance from the rest.
+    /// What a `PendingEdge` is, for telling a repeated conformance from the rest.
     enum EdgeRole {
-        /// An edge from a type's box to a supertype its own clause names.
+        /// An edge from a type's box to a supertype that its own clause names, or that a merged
+        /// extension carried to it (#76).
         case supertype
-        /// An edge from a type's box to a supertype a merged extension carried to it (#76).
-        case carriedSupertype
         /// An edge from an extension's box to the type it extends, kept only when that end is a
         /// drawn type, not the extension standing in for itself (#75).
         case extendedType

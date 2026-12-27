@@ -2,7 +2,7 @@
 
 The phrases the feature files in `Features/` may use, what each one means to a reader, and what its step definition does. Keep the list small: a new phrase belongs here only when no existing one can say it. Steps describe what a user sees (the code, and what is found in it), never how the framework is built.
 
-The step definitions are in `SwiftUMLBridgeSpecs/BridgeSteps.swift`, exactly the phrases below, and the state a scenario builds up is in `SwiftUMLBridgeSpecs/BridgeWorld.swift`. `SwiftUMLBridgeSpecs/BridgeStepsTests.swift`, with `ClassDiagramStepsTests.swift` beside it, runs each step against scenarios that say something false, so a check that stopped checking would fail there. The steps use only the framework's public API, with a plain `import SwiftUMLBridgeFramework`, as the CLI does. Each scenario gets a world of its own, so scenarios run in parallel.
+The step definitions are in `SwiftUMLBridgeSpecs/BridgeSteps.swift` and the `BridgeSteps+….swift` files beside it, exactly the phrases below, and the state a scenario builds up is in `SwiftUMLBridgeSpecs/BridgeWorld.swift`. `SwiftUMLBridgeSpecs/BridgeStepsTests.swift`, with the other `…StepsTests.swift` files beside it, runs each step against scenarios that say something false, so a check that stopped checking would fail there. The steps use only the framework's public API, with a plain `import SwiftUMLBridgeFramework`, as the CLI does. Each scenario gets a world of its own, so scenarios run in parallel.
 
 A phrase is literal text with four parameters: `{int}`, `{float}`, `{word}` (anything up to whitespace) and `{string}` (in double or single quotes, which the value leaves out). That is SwiftGherkin's subset of Cucumber Expressions: `(s)` and `/` are literal, not optional text or alternatives, and `\{` stands for a brace. A phrase matches a step's whole text, whatever its keyword. A step two phrases match fails as ambiguous.
 
@@ -17,7 +17,7 @@ A phrase is literal text with four parameters: `{int}`, `{float}`, `{word}` (any
 
 | Phrase | Means | Step definition |
 |---|---|---|
-| `Given the configuration:` and a `"""yaml` doc string | What the config file holds, as [the reference](../../docs/user/reference.md) describes it. The defaults stand for what it leaves out, except that a `relationships` block takes away the labels `inherits` and `conforms to` unless it gives them. `files.include` and `files.exclude` choose among the scenario's files. The state-machine steps don't use it. | Reads it with `ConfigurationProvider().loadConfiguration(at:)`, as `--config` does, so a value the CLI would refuse fails the step. A key the CLI doesn't know is ignored, as it is there. |
+| `Given the configuration:` and a `"""yaml` doc string | What the config file holds, as [the reference](../../docs/user/reference.md) describes it. The defaults stand for what it leaves out, except that a `relationships` block takes away the labels `inherits` and `conforms to` unless it gives them. `files.include` and `files.exclude` choose among the scenario's files. Only the steps on class diagrams and on which files are read use it. | Reads it with `ConfigurationProvider().loadConfiguration(at:)`, as `--config` does, so a value the CLI would refuse fails the step. A key the CLI doesn't know is ignored, as it is there. |
 
 ## State machines
 
@@ -41,6 +41,44 @@ The diagram is `ClassDiagramGenerator().generateScript(for:with:)`'s, under the 
 | `Then the PlantUML class diagram's relationships are:` and a doc string | The same for PlantUML alone, where the two differ. An empty doc string means there are none. | Compares PlantUML. |
 | `Then the Mermaid class diagram's relationships are:` and a doc string | The same for Mermaid alone. | Compares Mermaid. |
 | `Then the class diagram has no relationships` | The diagram has no arrow in either format. | Both lists are empty. |
+
+## Sequence diagrams
+
+The diagram is `SequenceDiagramGenerator().generateScript(for:entryType:entryMethod:depth:with:)`'s, as `swiftumlbridge sequence --entry` prints it. `{word}` is the entry point, written as after `--entry`: `Order.place`. Unless a step says otherwise, it checks PlantUML and then Mermaid, whose texts `SequenceDiagramText` reads. Each step fails if there is no such entry point, except the one that says so.
+
+| Phrase | Means | Step definition |
+|---|---|---|
+| `Then the calls from {word} are:` and a table of `from`, `to`, `call` and `async` | Every arrow and note, in the order of the diagram, as deep as it goes without `--depth`. **to** is `?` for a call that isn't resolved, which the diagram has a note for. **async** is `yes` for an asynchronous arrow, and can be left out only when there is none. A note doesn't say, so it is empty for `?`, even with `await`. | Compares the calls in both formats. |
+| `Then the calls from {word} at depth {int} are:` and the same table | The same with `--depth`. | Passes `depth`. |
+| `Then {word} makes no calls` | The method is found, and its diagram has no arrow and no note. | Both lists are empty. |
+| `Then {word} is not an entry point` | No diagram can start there. The command warns of it. | `foundEntry` is false. |
+| `Then the entry points are:` and a table of `entry point` | The name of every method that a diagram can start from, sorted, as the app lists them. Methods with one name are one row. | `findEntryPoints(for:)`. |
+| `Then the PlantUML sequence diagram from {word} is:` and a doc string | The whole text, line by line. | Compares PlantUML. |
+| `Then the Mermaid sequence diagram from {word} is:` and a doc string | The same for Mermaid. | Compares Mermaid. |
+
+## ER diagrams
+
+The diagram is `ERDiagramGenerator().generateScript(for:with:)`'s, as `swiftumlbridge er` prints it. `EntityDiagramText` reads both formats. Each step on entities or relationships fails if there are no entities, except the one that says so.
+
+| Phrase | Means | Step definition |
+|---|---|---|
+| `Then the entities are:` and a table of `entity`, `attribute`, `type` and `marker` | Every entity with its attributes, in the order of the source. An entity with none has one row, with only its name. **type** is as PlantUML writes it, since Mermaid can't write `[Int]` or `Int?`. **marker** is `PK`, `UK` or `transient`, or empty, and can be left out only when nothing is marked. | Compares both formats' boxes, and fails if they differ in more than types and in PlantUML's putting the keys first. |
+| `Then there are no entities` | There is no diagram. The command fails with an error. | The text is empty. |
+| `Then the ER diagram's relationships are:` and a doc string | Every relationship, a line each, in the order of the diagram: file by file, and in each file those with `@Relationship` first. Both formats write exactly these lines, but for Mermaid's indentation. | Compares both formats, PlantUML first. |
+| `Then the ER diagram has no relationships` | Neither format has a relationship. | Both lists are empty. |
+| `Then the PlantUML ER diagram is:` and a doc string | The whole text, line by line. | Compares PlantUML. |
+| `Then the Mermaid ER diagram is:` and a doc string | The same for Mermaid. | Compares Mermaid. |
+
+## Files
+
+The files are chosen by `FileCollector().getFiles(for:in:honoring:)`, as for `swiftumlbridge classdiagram`, in a temporary folder that stands for the working directory.
+
+| Phrase | Means | Step definition |
+|---|---|---|
+| `Given the files:` and a table of `file` | The files in the working directory, by their paths from it. They are empty: only which are read matters. A scenario has these or Swift code, not both. | Writes them, with their folders. |
+| `Then the files read are:` and a table of `file` | Every file that the command reads without a path, sorted by path. One that is read twice is listed twice. | Compares the paths. |
+| `Then the files read from {string} are:` and the same table | The same with paths, separated by spaces as on the command line. | Passes the paths. |
+| `Then no files are read from {string}` | Those paths leave nothing. The command fails with an error. | The list is empty. |
 
 ## Tags
 
