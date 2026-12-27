@@ -656,9 +656,7 @@ do not.
   Without `--package` the lookup is as before:
   which same-named `Foo` a file means is then a guess by directory, and
   targets sharing a directory, files an Xcode project compiles into several
-  targets, and files a package excludes all defeat it. Still wrong with
-  `--package`: when the writer's `Foo` has an `X` but the writer's own
-  module adds a nearer one to another `Foo`, the edge ends on that one.
+  targets, and files a package excludes all defeat it.
 - **A public member an extension in the type's own file adds comes before a
   sibling directory's, without `--package`** (#253). With Core's `extension
   Foo { public typealias X = RCore }` in `Foo`'s own file, `class W: Foo.X {}`
@@ -797,6 +795,11 @@ do not.
   `Keyed.self` draws an empty diagram, as for a method that does not exist. The three places now
   name the exceptions, and `MemberReferenceNameTests` gains rows for `Self`,
   `Protocol` and the escaped `self` and `init`, which no row pinned.
+- **The docs no longer say actors are drawn as classes** (#305). An `actor`
+  has its own `<<actor>>` stereotype in every format. The docs also said class
+  diagrams never show `async` and `throws`. PlantUML does, and the docs now say
+  that Mermaid, Nomnoml and SVG don't. The second #252 entry above loses a
+  "still wrong" note that no longer holds.
 
 ## [1.2.0] — 2026-11-06
 

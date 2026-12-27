@@ -1041,7 +1041,7 @@ SwiftUMLBridge recognizes these Swift declaration kinds:
 | `extensionStruct` | `source.lang.swift.decl.extension.struct` | |
 | `typealias` | `source.lang.swift.decl.typealias` | |
 | `associatedtype` | `source.lang.swift.decl.associatedtype` | |
-| `actor` | `source.lang.swift.decl.actor` | Parses as `.class` in SourceKit 6.3 (see Known Limitations) |
+| `actor` | `source.lang.swift.decl.actor` | |
 | `macro` | `source.lang.swift.decl.macro` | PlantUML: `note` block; Mermaid: `%% macro:` comment |
 | `varInstance` | `source.lang.swift.decl.var.instance` | |
 | `varStatic` | `source.lang.swift.decl.var.static` | |
