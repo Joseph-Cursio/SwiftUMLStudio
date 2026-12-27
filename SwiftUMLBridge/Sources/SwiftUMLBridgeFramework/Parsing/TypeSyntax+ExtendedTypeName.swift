@@ -98,6 +98,13 @@ extension TypeSyntax {
         return composition.elements.flatMap(\.type.conformedTypes)
     }
 
+    /// The parts of the composition this type is (`conformedTypes`), `nil` for any other type: `P`
+    /// and `Q` for `P & Q`, and none for `~Copyable`, which stands alone as it does in one.
+    var compositionParts: [TypeSyntax]? {
+        let type = conformedType
+        return type.is(CompositionTypeSyntax.self) || type.is(SuppressedTypeSyntax.self) ? type.conformedTypes : nil
+    }
+
     /// Whether this type is a framework's `name`, written bare or with that framework's `module`:
     /// `names("Model", bareOrIn: "SwiftData")` is true for `Model` and `SwiftData.Model`, also
     /// spelt `` `SwiftData`.`Model` `` or `SwiftData . Model`, and false for `MyKit.Model`, for a

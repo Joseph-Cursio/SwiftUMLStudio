@@ -54,12 +54,17 @@ extension LayoutGraphBuilder.TypeLookup {
     /// member path past the sugar, `Array.Stats` for `[Int].Stats`, names a member the project
     /// may declare in an extension of that type (`NameRoot.outsideType`), and never one nested
     /// in a project `struct Array`; `nil` when there is none, as for Swift's own `[Int].Index`.
+    /// Swift extends no composition, so a typealias of one is never the type
+    /// (`typeBesideCompositions(named:from:depth:)`).
     /// `mergeExtensions`, the `ext` edge, the edges of the types nested in an extension, its
     /// stand-ins and the access cap on those nested types all ask this, so they agree.
     func extendedType(
         named name: String, from scope: LayoutGraphBuilder.Scope, isSugared: Bool, depth: Int = 0
     ) -> LayoutGraphBuilder.Declared? {
-        guard isSugared else { return type(named: name, from: scope, depth: depth) }
+        guard isSugared else {
+            let type = type(named: name, from: scope, depth: depth)
+            return type?.compositionParts == nil ? type : typeBesideCompositions(named: name, from: scope, depth: depth)
+        }
         // The sugared base is one name, `Array`; a member is joined on with a `.`.
         guard name.contains(".") else { return nil }
         return type(LayoutGraphBuilder.QualifiedName(name: name, root: .outsideType), from: scope, depth: depth)

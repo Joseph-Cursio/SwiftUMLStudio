@@ -38,6 +38,9 @@ extension LayoutGraphBuilder {
         let extended: ExtensionTarget?
         /// For a typealias, the name of the type it aliases, looked up from its own scope (#125).
         let aliasTarget: String?
+        /// For a typealias of a composition, the parts' names, without generic arguments, looked up
+        /// from its own scope (#327). It has no `aliasTarget`, so a chain of typealiases ends on it.
+        let compositionParts: [String]?
         /// For a class, the first type its inheritance clause names, without generic arguments,
         /// looked up from its own scope: its superclass, when that is a class
         /// (`TypeLookup.superclass(of:depth:)`).
@@ -73,6 +76,8 @@ extension LayoutGraphBuilder {
             self.kind = kind
             isExtension = kind == .extension
             aliasTarget = kind == .typealias ? item.typename : nil
+            compositionParts = kind == .typealias && item.typename == nil
+                ? item.inheritedTypes?.compactMap { $0.name?.removeAngleBracketsWithContent() } : nil
             superclassName = kind == .class
                 ? item.inheritedTypes?.first?.name.map { $0.removeAngleBracketsWithContent() } : nil
             isPrivate = item.accessibility == .private

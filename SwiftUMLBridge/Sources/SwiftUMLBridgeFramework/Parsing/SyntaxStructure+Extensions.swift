@@ -238,8 +238,9 @@ extension SyntaxStructure {
 }
 
 extension SyntaxStructure {
-    /// A supertype that a merged extension's inheritance clause names, and the scope of that
-    /// extension, where the name is looked up.
+    /// A supertype, and the scope its name is looked up in: for one that a merged extension's
+    /// inheritance clause names, that extension's, and for a part of a typealias's composition,
+    /// the typealias's.
     struct CarriedSupertype {
         let supertype: SyntaxStructure
         let scope: DeclarationScope
