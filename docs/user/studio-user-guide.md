@@ -586,7 +586,7 @@ A conformance to a protocol the sources do not declare, such as `Codable`, is la
 
 The SVG canvas draws a conformance like inheritance, with a solid line and a hollow triangle. The exception is a supertype that an extension adds, which is dashed with an open arrowhead. An extension's box also has a dashed edge with an open arrowhead to the type it extends, as the `<..` arrow does, so the layout places each extension above its type. The canvas draws no edge to a type the diagram does not declare, so `struct User: Codable` alone is a lone `User` box, and an extension of `String` has no edge.
 
-Stereotypes identify the Swift construct: `<<class>>`, `<<struct>>`, `<<protocol>>`, `<<enum>>`, `<<extension>>`.
+Stereotypes identify the Swift construct: `<<class>>`, `<<struct>>`, `<<protocol>>`, `<<enum>>`, `<<actor>>`, `<<extension>>`.
 
 ### Sequence Diagram
 
@@ -772,9 +772,7 @@ Toggle this in the Snapshots section of the Explorer sidebar.
 
 **The App Store build cannot load Swift Packages.** It needs calls the App Sandbox forbids. See [App Store and Direct Download Builds](#app-store-and-direct-download-builds) for the full comparison.
 
-**Actors appear as classes.** SourceKit 6.3 on macOS 26 reports `actor` declarations with kind `source.lang.swift.decl.class`. Actor types are included in class diagrams but show the `<<class>>` stereotype.
-
-**`async` and `throws` not shown in class diagrams.** Class diagram member labels omit `async`/`throws` annotations. Sequence diagrams draw calls with `await` or in an `async let` with a distinct arrow.
+**Only PlantUML class diagrams show `async` and `throws`.** PlantUML writes them after a method's name. Mermaid, Nomnoml and the SVG canvas leave them out. Sequence diagrams draw calls with `await` or in an `async let` with a distinct arrow.
 
 **Variable-receiver calls are unresolved in sequence diagrams.** `dep.doWork()` where `dep` is a local variable or parameter cannot be resolved statically. Such calls appear as notes in the diagram, beside the type that made the call, and are not expanded further.
 

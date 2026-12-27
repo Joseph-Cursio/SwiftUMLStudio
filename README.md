@@ -271,8 +271,7 @@ xcodebuild test -scheme SwiftUMLStudio -destination 'platform=macOS,arch=arm64'
 
 ## Known Limitations
 
-- **Actors** — SourceKit on macOS 26 reports actor declarations with kind `source.lang.swift.decl.class`. Actors appear in diagrams with a class stereotype until SourceKit is updated.
-- **async/throws labels** — Detection via SourceKit's `key.typename` is unreliable for some signatures; SwiftSyntax-based parsing covers the gaps for newer features.
+- **async/throws labels** — In class diagrams, only PlantUML shows a method's `async` and `throws`. Mermaid, Nomnoml and SVG leave them out.
 - **Macros** — Macro-aware stereotypes are emitted via `MacroConformanceTable` for known macros (`@Observable`, `@Model`, etc.); full macro expansion is not yet performed.
 
 ## License

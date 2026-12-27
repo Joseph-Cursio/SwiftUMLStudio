@@ -1012,7 +1012,7 @@ Each Swift type appears as a node with a stereotype indicating its kind.
 | `protocol` | `<<protocol>>` | `class "Name" as Alias <<(P,color) protocol>>` | `class Alias["Name"] { <<protocol>> }` |
 | `enum` | `<<enum>>` | `class "Name" as Alias <<(E,color) enum>>` | `class Alias["Name"] { <<enum>> }` |
 | `extension` | `<<extension>>` | `class "Name" as Alias <<(X,color) extension>>` | `class Alias["Name"] { <<extension>> }` |
-| `actor` | `<<class>>` (limitation) | Same as class | Same as class |
+| `actor` | `<<actor>>` | `class "Name" as Alias <<(A,color) actor>>` | `class Alias["Name"] { <<actor>> }` |
 | `macro` | — | `note as Name ...` | `%% macro: Name` comment |
 
 ### Relationships
@@ -1058,9 +1058,7 @@ A few things render differently between PlantUML and Mermaid:
 
 ## Known Limitations
 
-**Actors appear as classes.** SourceKit 6.3 on macOS 26 reports `actor` declarations with kind `source.lang.swift.decl.class`. Actors are included in class diagrams but show the `<<class>>` stereotype instead of `<<actor>>`. The internal `ElementKind.actor` case is ready for when SourceKit is updated.
-
-**`async` and `throws` labels are not shown in class diagrams.** SourceKit's `key.typename` field is the method return type, not the full signature. Class diagram member labels do not include `async` or `throws` annotations. Note: sequence diagrams _do_ draw calls with `await` or in an `async let` with a distinct arrow.
+**Only PlantUML class diagrams show `async` and `throws`.** PlantUML writes them after a method's name, as in `load async throws`. Mermaid, Nomnoml and SVG leave them out. Sequence diagrams draw calls with `await` or in an `async let` with a distinct arrow in every format.
 
 **Macros parsed as their underlying type in class diagrams.** `@Observable`, `@Bindable`, and similar attribute macros expand to their synthesized type (class/struct), not as `source.lang.swift.decl.macro`.
 

@@ -203,13 +203,9 @@ Before this was an error, the same run printed a diagram of every Swift file und
 
 ## Diagram Quality
 
-### Actors are rendered as `<<class>>` instead of `<<actor>>`
-
-Known SourceKit limitation. SourceKit on macOS 26 reports `actor` declarations as `source.lang.swift.decl.class`. The internal `ElementKind.actor` case is wired up — actors will appear with the correct stereotype as soon as SourceKit reports them distinctly.
-
 ### `async` and `throws` are missing from member labels in class diagrams
 
-Class diagram labels come from SourceKit's `key.typename`, which holds the return type only, not the full signature. **Sequence** diagrams *do* detect `await` correctly (via SwiftSyntax) and render async edges distinctly — use a sequence diagram if calling conventions matter.
+Only PlantUML shows them, after the method's name: `load async throws`. Mermaid, Nomnoml and SVG leave them out, so use `--format plantuml` to see them. **Sequence** diagrams draw a call with `await` or in an `async let` with its own arrow in every format.
 
 ### Diagram is too busy
 
