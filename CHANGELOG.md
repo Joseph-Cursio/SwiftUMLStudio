@@ -148,6 +148,14 @@ do not.
 
 ### Fixed — Bridge
 
+- **Sequence diagrams draw more asynchronous calls as asynchronous** (#338).
+  Only a call directly after `await` was. Now one in an `async let` is too, and
+  one that `await` is applied to through parentheses, a tuple, `!`, `?`, a
+  subscript or a property, as in `await items().count`. In
+  `await Task { … }.value` the property is what is waited for, so `Task` stays
+  synchronous. Any other call that the `await` covers, such as `total()` in
+  `await save(total())`, is asynchronous if its method has a body in the source
+  and is declared `async`.
 - **Sequence diagrams leave out calls and types that aren't in the code**
   (#336). `Self.log()` now goes to the type around it, not to one called
   `Self`. A call on what a call or a subscript gives, as in

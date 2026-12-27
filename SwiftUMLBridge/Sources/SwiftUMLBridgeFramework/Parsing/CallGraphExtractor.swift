@@ -14,6 +14,9 @@ import SwiftSyntax
 ///   expressions → `isUnresolved = true`
 ///
 /// Not calls: an enum case in a pattern, and the condition of an `#if`.
+///
+/// A call is asynchronous if an `await` or an `async let` is applied to it (`ExprSyntax.awaitedCalls`),
+/// and where that is a guess, `CallGraph` goes by how the method is declared.
 final class CallGraphExtractor: TypeStackVisitor {
     private var edges: [CallEdge] = []
     private var methods: Set<String> = []
@@ -23,6 +26,12 @@ final class CallGraphExtractor: TypeStackVisitor {
     private var bodyStack: [String] = []
     /// The enum cases in the patterns read so far, which are written like calls.
     private var casePatterns: Set<SyntaxIdentifier> = []
+    /// The calls read so far that an `await` or an `async let` is applied to, and those of them that
+    /// it can only be for.
+    private var awaitedCalls: Set<SyntaxIdentifier> = []
+    private var onlyAwaitedCalls: Set<SyntaxIdentifier> = []
+    /// The expressions read so far in which an `await` or an `async let` covers every call.
+    private var awaitedExpressions: Set<SyntaxIdentifier> = []
     /// The file being read, which with a position tells one declaration from every other.
     private var file: URL?
 
@@ -46,6 +55,7 @@ final class CallGraphExtractor: TypeStackVisitor {
                         isVariadic: $0.ellipsis != nil
                     )
                 },
+                isAsync: node.signature.effectSpecifiers?.asyncSpecifier?.tokenKind == .keyword(.async),
                 isNameable: isNameable,
                 localType: localTypeIdentifier(around: node)
             ))
@@ -79,15 +89,57 @@ final class CallGraphExtractor: TypeStackVisitor {
         return .skipChildren
     }
 
+    // MARK: - Asynchronous calls
+
+    override func visit(_ node: AwaitExprSyntax) -> SyntaxVisitorContinueKind {
+        waitFor(node.expression)
+        return .visitChildren
+    }
+
+    /// `async let total = sum()` waits for `sum()` where `total` is read (#338).
+    override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
+        if node.modifiers.contains(where: { $0.name.tokenKind == .keyword(.async) }) {
+            for value in node.bindings.compactMap(\.initializer?.value) {
+                awaitedExpressions.insert(value.id)
+                value.branchValues.forEach(waitFor)
+            }
+        }
+        return .visitChildren
+    }
+
+    /// `await` covers what is to the right of it as well, as `second()` in `await first() + second()`.
+    override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
+        awaitedExpressions.formUnion(node.elements.drop { !$0.isAwait }.dropFirst().map(\.id))
+        return .visitChildren
+    }
+
+    private func waitFor(_ expression: ExprSyntax) {
+        awaitedCalls.formUnion(expression.awaitedCalls.map(\.id))
+        if let call = expression.onlyCall { onlyAwaitedCalls.insert(call.id) }
+        awaitedExpressions.insert(expression.id)
+    }
+
+    /// Whether an `await` or an `async let` covers `call`. One outside a closure doesn't cover what
+    /// is in it.
+    private func isCovered(_ call: FunctionCallExprSyntax) -> Bool {
+        var node: Syntax? = Syntax(call)
+        while let current = node, !current.is(CodeBlockItemSyntax.self) {
+            if awaitedExpressions.contains(current.id) { return true }
+            node = current.parent
+        }
+        return false
+    }
+
     // MARK: - Function calls
 
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
         guard let callerType = typeStack.last, let callerMethod = methodStack.last,
               !casePatterns.contains(node.id) else { return .visitChildren }
 
-        let isAsync = node.parent?.as(AwaitExprSyntax.self) != nil
+        let isAsync = awaitedCalls.contains(node.id)
         var edge = resolveCallee(node: node, callerType: callerType, callerMethod: callerMethod, isAsync: isAsync)
         edge.callerBody = bodyStack.last
+        edge.isAsyncIfDeclared = !onlyAwaitedCalls.contains(node.id) && isCovered(node)
         if node.trailingClosure == nil, node.additionalTrailingClosures.isEmpty {
             edge.argumentLabels = node.arguments.map { $0.label?.canonicalName ?? "_" }
         }

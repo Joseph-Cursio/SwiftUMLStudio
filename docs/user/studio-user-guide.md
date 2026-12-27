@@ -595,7 +595,7 @@ Participants are the types involved in the call chain. Each arrow is a call:
 | Arrow | Meaning |
 |---|---|
 | `->` (PlantUML) / `->>` (Mermaid) | Synchronous call |
-| `->>` (PlantUML) / `-->>` (Mermaid) | `await`-prefixed (async) call |
+| `->>` (PlantUML) / `-->>` (Mermaid) | Async call (`await` or `async let`) |
 
 Calls that cannot be resolved statically (e.g., `dependency.doWork()` where `dependency` is a variable) appear as **notes** in the diagram rather than arrows.
 
@@ -774,7 +774,7 @@ Toggle this in the Snapshots section of the Explorer sidebar.
 
 **Actors appear as classes.** SourceKit 6.3 on macOS 26 reports `actor` declarations with kind `source.lang.swift.decl.class`. Actor types are included in class diagrams but show the `<<class>>` stereotype.
 
-**`async` and `throws` not shown in class diagrams.** Class diagram member labels omit `async`/`throws` annotations. Sequence diagrams correctly distinguish `await`-wrapped calls with a distinct arrow.
+**`async` and `throws` not shown in class diagrams.** Class diagram member labels omit `async`/`throws` annotations. Sequence diagrams draw calls with `await` or in an `async let` with a distinct arrow.
 
 **Variable-receiver calls are unresolved in sequence diagrams.** `dep.doWork()` where `dep` is a local variable or parameter cannot be resolved statically. Such calls appear as notes in the diagram, beside the type that made the call, and are not expanded further.
 

@@ -261,7 +261,13 @@ An enum case in a pattern and the condition of an `#if` aren't calls: see [Call 
 
 Unresolved calls appear in the diagram as notes rather than arrows and are not expanded further during traversal.
 
-**`await` detection:** Calls wrapped in an `await` expression are marked as async and rendered with a distinct arrow style.
+**`await` detection:** These calls are marked as async and rendered with a distinct arrow style:
+
+- The call that `await` is applied to, also when a property or an element of its result is read: `load()` in `await load()`, `await (load())` and `await load().count`. In `await (first(), second())` it is both.
+- The value of an `async let`, in the same way: `async let total = load()`.
+- Any other call that the `await` or `async let` covers, if its method has a body in the source and is declared `async`: `total()` in `await save(total())`.
+
+In `await Task { … }.value` and `await Counter().total` the property is what is waited for, so `Task` and `Counter()` aren't marked. Nor is a method of the calling type that is declared without `async`, if the `await` can be for something else: `size()` in `await (size(), load())` or `await size().value`.
 
 **Examples:**
 
@@ -872,7 +878,7 @@ note right of EntryType: Unresolved: variableCall()
 | Arrow | Meaning |
 |---|---|
 | `->` | Synchronous call |
-| `->>` | Asynchronous call (wrapped in `await`) |
+| `->>` | Asynchronous call (`await` or `async let`) |
 
 Unresolved calls (variable-receiver, closures) appear as `note right of <Caller>: Unresolved: expr()` and are not expanded further. `<Caller>` is the type whose method made the call, so the note sits on that participant's lifeline, not on the message before it.
 
@@ -2039,7 +2045,7 @@ public let callerType: String     // Type that contains the calling method
 public let callerMethod: String   // Name of the calling method
 public let calleeType: String?    // Type of the callee; nil when unresolved
 public let calleeMethod: String   // Name of the called method
-public let isAsync: Bool          // true when the call is wrapped in `await`
+public internal(set) var isAsync: Bool // true for a call that `await` or `async let` waits for
 public let isUnresolved: Bool     // true when the callee type cannot be statically determined
 ```
 
