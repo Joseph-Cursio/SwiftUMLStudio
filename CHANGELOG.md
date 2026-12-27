@@ -776,6 +776,17 @@ do not.
   dependency or component diagram, which take a fraction of a class
   diagram's time; and an SVG class diagram's layout and rendering.
 
+### Fixed — Studio (test infrastructure)
+
+- **The end-to-end generation tests run again** (#306). Four tests that take
+  a Swift file to a script had been disabled since March 2026, marked as
+  hanging in `sourcekitd` in the Xcode test host. Only the class diagram test
+  uses `sourcekitd`, and it no longer hangs there. The history test still
+  expected generating to save, which has been the Save button's job since
+  the same month. The tests now all go through the view model, check what is
+  drawn rather than only that something is, and wait for the generation
+  itself rather than a timer. A fifth covers type dependencies.
+
 ### Documentation
 
 - **The docs name the keyword methods `--entry` finds only as declared**

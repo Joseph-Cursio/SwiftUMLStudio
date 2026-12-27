@@ -1,4 +1,4 @@
-//  ViewModel history operations and diagram generation pipeline integration tests.
+//  End-to-end diagram generation: a Swift file on disk, through the view model, to a script.
 
 import Foundation
 import SwiftUMLBridgeFramework
@@ -7,8 +7,14 @@ import Testing
 
 // MARK: - Diagram Generation Pipeline Integration Tests
 
-@Suite("Diagram Generation Pipeline") @MainActor
+/// These run the real generators, SourceKit included, each in well under a second. The time limit
+/// is for a hang: the results then name the test that hung.
+@Suite("Diagram Generation Pipeline", .timeLimit(.minutes(5))) @MainActor
 struct DiagramGenerationPipelineTests {
+
+    /// Each test's own empty history. Held here because the view model keeps only the context, and
+    /// saving through a context whose container is gone crashes.
+    private let persistence = PersistenceController(inMemory: true)
 
     // MARK: Helpers
 
@@ -26,101 +32,31 @@ struct DiagramGenerationPipelineTests {
         return dir.path
     }
 
-    /// Polls the ViewModel until generation completes or timeout.
-    @MainActor
-    private func waitForGeneration(
-        _ viewModel: DiagramViewModel,
-        timeout: TimeInterval = 15.0
-    ) async throws {
-        let deadline = Date.now.addingTimeInterval(timeout)
-        while viewModel.isGenerating {
-            guard Date.now < deadline else {
-                Issue.record("Generation timed out after \(timeout) seconds")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(50))
-        }
+    /// A view model set to draw the Swift files in `path` as PlantUML.
+    private func makeViewModel(mode: DiagramMode, path: String) -> DiagramViewModel {
+        let viewModel = DiagramViewModel(persistenceController: persistence)
+        viewModel.diagramMode = mode
+        viewModel.diagramFormat = .plantuml
+        viewModel.selectedPaths = [path]
+        return viewModel
     }
 
-    // MARK: Sequence Diagram via ViewModel
-
-    @Test("end-to-end sequence diagram generation from a real Swift file",
-          .disabled("sourcekitd hangs in the Xcode test host — run via `swift test` instead"))
-    @MainActor
-    func sequenceDiagramEndToEnd() async throws {
-        let fixturePath = try makeFixtureDir(source: """
-            class Controller {
-                let service = Service()
-                func handleRequest() {
-                    service.process()
-                }
-            }
-            class Service {
-                func process() {}
-            }
-            """)
-        defer { try? FileManager.default.removeItem(atPath: fixturePath) }
-
-        let viewModel = DiagramViewModel(persistenceController: PersistenceController(inMemory: true))
-        viewModel.diagramMode = .sequenceDiagram
-        viewModel.diagramFormat = .plantuml
-        viewModel.entryPoint = "Controller.handleRequest"
-        viewModel.selectedPaths = [fixturePath]
-
+    /// Generates and returns the script, once the generation has ended.
+    private func generatedScript(_ viewModel: DiagramViewModel) async throws -> any DiagramOutputting {
         viewModel.generate()
-        try await waitForGeneration(viewModel)
-
+        await viewModel.currentTask?.value
+        #expect(viewModel.isGenerating == false)
         let script = try #require(viewModel.currentScript)
         #expect(script.format == .plantuml)
-        #expect(script.text.isEmpty == false)
         #expect(script.text.contains("@startuml"))
         #expect(script.text.contains("@enduml"))
-        #expect(script.text.contains("Controller.handleRequest"))
+        return script
     }
 
-    // MARK: Dependency Graph (modules mode) via ViewModel
+    // MARK: Class Diagram
 
-    @Test("end-to-end dependency graph (modules) generation from a real Swift file",
-          .disabled("sourcekitd hangs in the Xcode test host — run via `swift test` instead"))
-    @MainActor
-    func dependencyGraphModulesEndToEnd() async throws {
-        let fixturePath = try makeFixtureDir(source: """
-            import Foundation
-            import Combine
-
-            struct DataManager {
-                func load() {}
-            }
-            """)
-        defer { try? FileManager.default.removeItem(atPath: fixturePath) }
-
-        let viewModel = DiagramViewModel(persistenceController: PersistenceController(inMemory: true))
-        viewModel.diagramMode = .dependencyGraph
-        viewModel.diagramFormat = .plantuml
-        viewModel.depsMode = .modules
-        viewModel.selectedPaths = [fixturePath]
-
-        viewModel.generate()
-        try await waitForGeneration(viewModel)
-
-        let script = try #require(viewModel.currentScript)
-        #expect(script.format == .plantuml)
-        #expect(script.text.isEmpty == false)
-        #expect(script.text.contains("Foundation"))
-        #expect(script.text.contains("Combine"))
-    }
-
-    // MARK: Direct ClassDiagramGenerator (no ViewModel, no SourceKit)
-    //
-    // ClassDiagramGenerator.generateScript calls SourceKitten -> sourcekitd XPC.
-    // The Xcode app test runner does not configure the toolchain environment that
-    // sourcekitd requires, so the XPC connection hangs indefinitely (no crash --
-    // just a frozen await). Covered by ClassDiagramGeneratorTests in the
-    // SwiftUMLBridgeFramework package test suite (`swift test`).
-
-    @Test("ClassDiagramGenerator.generateScript produces valid output for Swift source",
-          .disabled("sourcekitd hangs in the Xcode test host — run via `swift test` instead"))
-    func classDiagramGeneratorDirectInvocation() async throws {
+    @Test("a class diagram shows the file's types, their members and inheritance")
+    func classDiagramEndToEnd() async throws {
         let fixturePath = try makeFixtureDir(source: """
             class Animal {
                 var name: String = ""
@@ -132,51 +68,107 @@ struct DiagramGenerationPipelineTests {
             """)
         defer { try? FileManager.default.removeItem(atPath: fixturePath) }
 
-        var config = Configuration.default
-        config.format = .plantuml
+        let viewModel = makeViewModel(mode: .classDiagram, path: fixturePath)
+        let script = try await generatedScript(viewModel)
 
-        let script = await Task.detached {
-            ClassDiagramGenerator().generateScript(for: [fixturePath], with: config)
-        }.value
-
-        // The script is always returned (non-optional), but may have minimal content
-        // if SourceKit is unavailable in the Xcode test host environment.
-        #expect(script.format == .plantuml)
-        #expect(script.text.contains("@startuml"))
-        #expect(script.text.contains("@enduml"))
+        #expect(script.text.contains("Animal <|-- Dog"))
+        #expect(script.text.contains("name : String"))
+        #expect(script.text.contains("speak"))
     }
 
-    // MARK: Generation saves to history
+    // MARK: Sequence Diagram
 
-    @Test("successful generation saves a history entry via the ViewModel",
-          .disabled("sourcekitd hangs in the Xcode test host — run via `swift test` instead"))
-    @MainActor
-    func generationSavesToHistory() async throws {
+    @Test("a sequence diagram shows the calls the entry point makes")
+    func sequenceDiagramEndToEnd() async throws {
         let fixturePath = try makeFixtureDir(source: """
-            class Alpha {
-                let beta = Beta()
-                func go() { beta.run() }
+            class Controller {
+                func handleRequest() {
+                    validate()
+                    Service.process()
+                }
+                func validate() {}
             }
-            class Beta {
-                func run() {}
+            class Service {
+                static func process() {}
             }
             """)
         defer { try? FileManager.default.removeItem(atPath: fixturePath) }
 
-        let persistence = PersistenceController(inMemory: true)
-        let viewModel = DiagramViewModel(persistenceController: persistence)
-        viewModel.diagramMode = .sequenceDiagram
-        viewModel.diagramFormat = .plantuml
+        let viewModel = makeViewModel(mode: .sequenceDiagram, path: fixturePath)
+        viewModel.entryPoint = "Controller.handleRequest"
+        let script = try await generatedScript(viewModel)
+
+        #expect(script.text.contains("title Controller.handleRequest"))
+        #expect(script.text.contains("Controller -> Controller : validate()"))
+        #expect(script.text.contains("Controller -> Service : process()"))
+    }
+
+    // MARK: Dependency Graph
+
+    @Test("a module dependency graph shows the file's imports")
+    func dependencyGraphModulesEndToEnd() async throws {
+        let fixturePath = try makeFixtureDir(source: """
+            import Foundation
+            import Combine
+
+            struct DataManager {
+                func load() {}
+            }
+            """)
+        defer { try? FileManager.default.removeItem(atPath: fixturePath) }
+
+        let viewModel = makeViewModel(mode: .dependencyGraph, path: fixturePath)
+        viewModel.depsMode = .modules
+        let script = try await generatedScript(viewModel)
+
+        #expect(script.text.contains("--> Foundation"))
+        #expect(script.text.contains("--> Combine"))
+    }
+
+    @Test("a type dependency graph shows inheritance and conformance")
+    func dependencyGraphTypesEndToEnd() async throws {
+        let fixturePath = try makeFixtureDir(source: """
+            protocol Speaker {}
+            class Animal {}
+            class Dog: Animal, Speaker {}
+            """)
+        defer { try? FileManager.default.removeItem(atPath: fixturePath) }
+
+        let viewModel = makeViewModel(mode: .dependencyGraph, path: fixturePath)
+        viewModel.depsMode = .types
+        let script = try await generatedScript(viewModel)
+
+        #expect(script.text.contains("Dog --> Animal"))
+        #expect(script.text.contains("Dog --> Speaker"))
+    }
+
+    // MARK: History
+
+    /// Generating follows every change of a setting, so only Save adds to the history.
+    @Test("a generated diagram enters the history when it is saved, and not before")
+    func savedGenerationEntersHistory() async throws {
+        let fixturePath = try makeFixtureDir(source: """
+            class Alpha {
+                func go() { Beta.run() }
+            }
+            class Beta {
+                static func run() {}
+            }
+            """)
+        defer { try? FileManager.default.removeItem(atPath: fixturePath) }
+
+        let viewModel = makeViewModel(mode: .sequenceDiagram, path: fixturePath)
         viewModel.entryPoint = "Alpha.go"
-        viewModel.selectedPaths = [fixturePath]
+        let script = try await generatedScript(viewModel)
+        #expect(viewModel.history.isEmpty)
 
-        viewModel.generate()
-        try await waitForGeneration(viewModel)
+        viewModel.save()
 
-        // After generation, history should have at least one entry
-        #expect(viewModel.history.count >= 1)
-        let latest = try #require(viewModel.history.first)
-        #expect(latest.mode == DiagramMode.sequenceDiagram.rawValue)
-        #expect(latest.format == DiagramFormat.plantuml.rawValue)
+        let saved = try #require(viewModel.history.first)
+        #expect(viewModel.history.count == 1)
+        #expect(saved.mode == DiagramMode.sequenceDiagram.rawValue)
+        #expect(saved.format == DiagramFormat.plantuml.rawValue)
+        #expect(saved.entryPoint == "Alpha.go")
+        #expect(saved.scriptText == script.text)
     }
 }
