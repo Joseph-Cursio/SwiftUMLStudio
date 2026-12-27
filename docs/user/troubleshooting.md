@@ -85,11 +85,11 @@ Pass `--depth 1` first to confirm the entry method itself is being found. If dep
 
 The static call-graph resolver only resolves three patterns:
 
-- `self.method()` — bound to the caller's type
-- `TypeName.method()` (uppercase first letter) — bound to that type
+- `self.method()` or `Self.method()` — bound to the caller's type
+- `TypeName.method()` (uppercase first letter) or `TypeName().method()` — bound to that type
 - `bareMethod()` (no receiver) — bound to the caller's type
 
-`localVariable.method()` or `parameterName.method()` cannot be resolved without type inference. These calls appear as notes and are not expanded. There is no flag to "fix" this — refactor the call site to one of the three resolvable forms, or accept the notes as documentation of indirection.
+`localVariable.method()`, `parameterName.method()` or `TypeName.make().method()` cannot be resolved without type inference. These calls appear as notes and are not expanded. There is no flag to "fix" this — refactor the call site to one of the three resolvable forms, or accept the notes as documentation of indirection.
 
 ### A member named with a keyword is not matched with its declaration
 

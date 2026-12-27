@@ -148,6 +148,16 @@ do not.
 
 ### Fixed — Bridge
 
+- **Sequence diagrams leave out calls and types that aren't in the code**
+  (#336). `Self.log()` now goes to the type around it, not to one called
+  `Self`. A call on what a call or a subscript gives, as in
+  `Store.make().save()`, `Store.all[0].save()` or
+  `Text("Hello").font(.title).padding()`, is unresolved: that text was drawn
+  as a type. `Store.init().save()` goes to `Store`, as `Store().save()` does.
+  An enum case in a pattern, such as `case .failed(let code)`, and the
+  condition of an `#if`, such as `os(macOS)`, are no longer calls. In a
+  pattern, a static method written like a case, as in `case State.limit():`,
+  is taken for one and isn't drawn.
 - **A state diagram starts at the case its property is declared with**
   (#319). With `var phase: Phase = .running` the start marker still pointed
   at the enum's first case. It does so now only if no case can be read

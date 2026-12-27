@@ -54,7 +54,7 @@ struct MultilineReceiverTests {
         let control = callees(Self.oneLine)
         #expect(control == [
             "NotificationCenter.default post", "Screen init", "Store.shared load",
-            "Store.shared save", "Text(\"Hello\").font(.title) padding", "Text font", "Screen Text",
+            "Store.shared save", "unresolved padding", "Text font", "Screen Text",
         ])
         #expect(callees(Self.split) == control)
     }

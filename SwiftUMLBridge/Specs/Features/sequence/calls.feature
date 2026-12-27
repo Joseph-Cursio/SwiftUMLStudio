@@ -96,9 +96,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Order | total()   |
         | Order | ?     | log()     |
 
-    # Store.make() starts with a capital, so today it is taken for the name of a type, and is a participant of its own.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @wip
     Scenario: A call to the result of a type's method isn't resolved either
       Given the Swift source:
         """swift
@@ -115,9 +112,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Store | make() |
         | Order | ?     | save() |
 
-    # Self is the type around the call, as self is. Today it is drawn as a type of its own, called Self.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @wip
     Scenario: A call to Self goes to the same type
       Given the Swift source:
         """swift
@@ -171,9 +165,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to    | call     |
         | Order | Order | failed() |
 
-    # .failed(let code) is a pattern. Today it is drawn as a call to a method failed().
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @wip
     Scenario: A pattern isn't a call
       Given the Swift source:
         """swift
@@ -188,6 +179,23 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Order.place are:
         | from  | to    | call   |
         | Order | Order | show() |
+
+    # Swift calls limit() to have a value to compare with.
+    Scenario: A value to compare with in a pattern can be a call
+      Given the Swift source:
+        """swift
+        enum State { case failed(Int) }
+        struct Order {
+            var state: State
+            func place() {
+                if case .failed(limit()) = state { retry() }
+            }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call    |
+        | Order | Order | limit() |
+        | Order | Order | retry() |
 
     # Store.shared is a value, and is read as a type nested in Store since Store starts with a capital. So its methods
     # aren't followed: save() makes a call, which isn't drawn.
@@ -299,9 +307,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Order | log()    |
         | Order | Order | charge() |
 
-    # os(macOS) is a question to the compiler. Today it is drawn as a call to a method os(), and canImport() likewise.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @wip
     Scenario: The condition of an #if isn't a call
       Given the Swift source:
         """swift
