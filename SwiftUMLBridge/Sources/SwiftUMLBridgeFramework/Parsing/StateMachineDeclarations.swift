@@ -204,8 +204,10 @@ final class StateMachineDeclarations: SyntaxVisitor {
     /// Whether another file may have the property that stores the value of `property`, which is computed.
     func lacksStore(of property: String, in host: DeclaredTypes.Path) -> Bool {
         accessedNames(of: property, in: host)?.storing.contains { name in
-            // `_phase` is also the wrapper of `phase`.
-            [name, String(name.drop { "_$".contains($0) })].allSatisfy { members[host]?[$0] == nil }
+            guard members[host]?[name] == nil else { return false }
+            // `_phase` is also the wrapper of `phase`, unless that is computed.
+            let wrapped = members[host]?[String(name.drop { "_$".contains($0) })] ?? []
+            return wrapped.allSatisfy { $0.accessedNames != nil }
         } ?? false
     }
 

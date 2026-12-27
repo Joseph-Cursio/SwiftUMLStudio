@@ -76,7 +76,8 @@ enum StateMachineProject {
             let read = ParsingStack.run {
                 StateMachineExtractor.assignments(
                     in: ParsingStack.parse(source, file: file.url),
-                    with: needs.texts.map { ParsingStack.parse($0) },
+                    // The files that they are of were read before, and have given their notices.
+                    with: needs.texts.map { ParsingStack.parse($0, recordsNotices: false) },
                     enums: needs.enums
                 ).found
             }

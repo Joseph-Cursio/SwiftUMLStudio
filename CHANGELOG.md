@@ -154,8 +154,8 @@ do not.
   the functions that assign it had to be in one file, so an enum in
   `Phase.swift` or an extension in `Job+Start.swift` gave no candidate, or one
   without some of its transitions. Where a name can mean several types, the
-  file's own is meant, and otherwise the nearest by folder that the file can
-  see. An enum of an unrelated type in the file no longer stands in for one in
+  file's own is meant, and otherwise one nested in the property's type, or the
+  nearest by folder that the file can see. An enum of an unrelated type in the file no longer stands in for one in
   another file. A type and its extensions now count together: an assignment
   with no known starting state no longer makes the confidence low because it is
   in another file than the `switch`, and is in the note on what the diagram
