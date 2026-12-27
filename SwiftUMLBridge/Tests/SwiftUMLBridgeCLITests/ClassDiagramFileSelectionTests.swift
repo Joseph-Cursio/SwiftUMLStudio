@@ -66,6 +66,11 @@ struct ClassDiagramFileSelectionTests {
             config: nil,
             arguments: ["Empty"]
         ),
+        EmptySelection(
+            label: "a path to nothing",
+            config: nil,
+            arguments: ["Sources/Missing"]
+        ),
     ]
 
     @Test("classdiagram fails rather than diagramming the cwd", arguments: emptySelections)
@@ -103,6 +108,53 @@ struct ClassDiagramFileSelectionTests {
         ], in: root)
 
         #expect(run.status == 0)
+        #expect(run.output.contains("InCwdType"))
+    }
+
+    // MARK: - Paths (#343)
+
+    @Test("a type in a file that two paths reach is drawn once")
+    func overlappingPaths() throws {
+        let root = try makeTemporaryProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let run = try runCLI([
+            "classdiagram", "Sources", "Sources/App.swift", "--format", "mermaid", "--output", "consoleOnly",
+        ], in: root)
+
+        #expect(run.status == 0)
+        #expect(run.output.components(separatedBy: "class InCwdType").count == 2, "\(run.output)")
+    }
+
+    @Test("a path to nothing gets a warning, and the others are drawn")
+    func missingPathBesideAnother() throws {
+        let root = try makeTemporaryProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let arguments = ["classdiagram", "Sources", "Sorces", "--format", "mermaid", "--output", "consoleOnly"]
+        let run = try runCLI(arguments, in: root)
+
+        #expect(run.status == 0)
+        #expect(run.output.contains("warning: Sorces: no such file or directory\n"), "\(run.output)")
+        #expect(run.output.contains("InCwdType"))
+        // It goes to stderr: stdout is the diagram.
+        #expect(try !runCLI(arguments, in: root, discardingErrors: true).output.contains("warning"))
+    }
+
+    @Test("paths that includes stand in for get no warning")
+    func missingPathWithIncludes() throws {
+        let root = try makeTemporaryProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "files:\n  include: [Sources]\n".write(
+            to: root.appendingPathComponent(".swiftumlbridge.yml"), atomically: true, encoding: .utf8
+        )
+
+        let run = try runCLI(
+            ["classdiagram", "Sorces", "--format", "mermaid", "--output", "consoleOnly"], in: root
+        )
+
+        #expect(run.status == 0)
+        #expect(!run.output.contains("warning"), "\(run.output)")
         #expect(run.output.contains("InCwdType"))
     }
 }

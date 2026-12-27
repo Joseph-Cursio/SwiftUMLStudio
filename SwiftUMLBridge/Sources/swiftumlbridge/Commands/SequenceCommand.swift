@@ -35,7 +35,7 @@ enum CLIError: Error, CustomStringConvertible {
                 + "Make sure `swift package describe` succeeds in the package directory."
 
         case .noSwiftFiles:
-            return "No Swift files were found in the given paths, "
+            return "No Swift files were found in the given paths or package, "
                 + "or the files.include / files.exclude (--exclude) filters left none."
 
         case .packageDirectoryNotFound(let path):

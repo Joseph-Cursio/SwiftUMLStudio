@@ -2,8 +2,11 @@ import Foundation
 import Testing
 
 /// Runs the built `swiftumlbridge` executable with `directory` as its working
-/// directory, returning the exit status and stdout and stderr combined.
-func runCLI(_ arguments: [String], in directory: URL) throws -> (status: Int32, output: String) {
+/// directory, returning the exit status and stdout and stderr combined, or
+/// stdout alone.
+func runCLI(
+    _ arguments: [String], in directory: URL, discardingErrors: Bool = false
+) throws -> (status: Int32, output: String) {
     // `swift test` builds the executable product into the directory that also
     // holds this test bundle.
     let executable = Bundle(for: TestBundleMarker.self).bundleURL
@@ -22,7 +25,7 @@ func runCLI(_ arguments: [String], in directory: URL) throws -> (status: Int32, 
     // one not being read fills its buffer.
     let pipe = Pipe()
     process.standardOutput = pipe
-    process.standardError = pipe
+    process.standardError = discardingErrors ? FileHandle.nullDevice : pipe
 
     try process.run()
     let output = pipe.fileHandleForReading.readDataToEndOfFile()
