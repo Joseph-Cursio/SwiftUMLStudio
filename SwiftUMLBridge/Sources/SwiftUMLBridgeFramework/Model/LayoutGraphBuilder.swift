@@ -261,10 +261,10 @@ enum LayoutGraphBuilder {
         guard let kind = element.kind, let memberName = element.name else { return }
         switch kind {
         case .functionMethodInstance:
-            methods.append("\(prefix)\(memberName)()")
+            methods.append("\(prefix)\(memberName)()\(element.effectsLabel)")
 
         case .functionMethodStatic:
-            methods.append("\(prefix)static \(memberName)()")
+            methods.append("\(prefix)static \(memberName)()\(element.effectsLabel)")
 
         case .varInstance:
             properties.append("\(prefix)\(memberName)\(element.typename.map { ": \($0)" } ?? "")")

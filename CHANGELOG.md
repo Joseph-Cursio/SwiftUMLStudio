@@ -155,11 +155,19 @@ do not.
   `Phase.swift` or an extension in `Job+Start.swift` gave no candidate, or one
   without some of its transitions. Where a name can mean several types, the
   file's own is meant, and otherwise one nested in the property's type, or the
-  nearest by folder that the file can see. An enum of an unrelated type in the file no longer stands in for one in
-  another file. A type and its extensions now count together: an assignment
-  with no known starting state no longer makes the confidence low because it is
-  in another file than the `switch`, and is in the note on what the diagram
-  leaves out.
+  nearest by folder that the file can see. An enum of an unrelated type in the
+  file no longer stands in for one in another file. A type and its extensions
+  now count together: an assignment with no known starting state no longer
+  makes the confidence low because it is in another file than the `switch`, and
+  is in the note on what the diagram leaves out.
+- **Mermaid, Nomnoml and SVG class diagrams show a method's `async` and
+  `throws`** (#305), and so does Studio's canvas. Only PlantUML did. They
+  follow the parentheses, as in `load() async throws`, and in Mermaid the `$`
+  of a static method, `make()$ async throws`. Mermaid shows what follows the
+  parentheses after a colon, as it does a return type: `load() : async
+  throws`. As in PlantUML, `rethrows` and `throws(Failure)` read `throws`.
+  The diagram text of any source with such methods changes, and its SVG boxes
+  can be wider. PlantUML output is as before.
 - **A file nested more than 256 levels deep has a warning** (#307). The parser
   reads nothing past that point, so whatever followed was missing from every
   diagram, and nothing said so. Each command now prints one line a file on
@@ -821,9 +829,9 @@ do not.
   `Protocol` and the escaped `self` and `init`, which no row pinned.
 - **The docs no longer say actors are drawn as classes** (#305). An `actor`
   has its own `<<actor>>` stereotype in every format. The docs also said class
-  diagrams never show `async` and `throws`. PlantUML does, and the docs now say
-  that Mermaid, Nomnoml and SVG don't. The second #252 entry above loses a
-  "still wrong" note that no longer holds.
+  diagrams never show `async` and `throws`. PlantUML did, and now every format
+  does (see Fixed — Bridge). The second #252 entry above loses a "still wrong"
+  note that no longer holds.
 
 ## [1.2.0] — 2026-11-06
 
