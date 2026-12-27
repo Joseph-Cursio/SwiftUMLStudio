@@ -41,14 +41,16 @@ struct DeclarationScope {
         }
     }
 
-    init(filePath: String?, module: String?, imports: Set<String>? = nil) {
+    init(
+        filePath: String?, module: String?, imports: Set<String>? = nil, accessibility: ElementAccessibility? = nil
+    ) {
         self.filePath = filePath
         self.module = module
         self.imports = imports
         reexports = nil
         enclosingTypes = []
         enclosingExtension = nil
-        accessibility = nil
+        self.accessibility = accessibility
     }
 
     /// This scope's file, module and imports alone: where an extension's own clause is read,

@@ -42,22 +42,22 @@ private struct Declaration {
     }
 }
 
-/// The types that a file declares, each by its path: the names of the types around it, then its own.
-/// `Upload.State` and `Player.State` are two types, though both are `State` where they are used
-/// (#312).
+/// The types that a file declares, and those of other files that it uses, each by its path: the names of the
+/// types around it, then its own. `Upload.State` and `Player.State` are two types, though both are `State`
+/// where they are used (#312).
 ///
-/// A name is looked up as Swift does it: in each type and body around it, from the innermost out,
-/// and in their superclasses. Only this file is read, so often it can't be said for certain what a name
-/// means. Then only `lastEnum(named:)` is left.
+/// A name is looked up as Swift does it: in each type and body around it, from the innermost out, and in their
+/// superclasses. Only the file and the outlines given with it are read, so often it can't be said for certain
+/// what a name means. Then only `lastEnum(named:)` is left.
 final class DeclaredTypes: SyntaxVisitor {
     typealias Path = [String]
 
     /// What a name means.
     enum Meaning: Equatable {
         case type(Path)
-        /// Something that this file doesn't tell.
+        /// Something that isn't told in what is read.
         case unknown
-        /// Nothing that this file declares.
+        /// Nothing that is declared in what is read.
         case nothing
 
         var path: Path? {
@@ -71,7 +71,7 @@ final class DeclaredTypes: SyntaxVisitor {
         case states(Path)
         /// None: the type is declared here, and isn't an enum whose cases can be states.
         case noStates
-        /// This file doesn't tell.
+        /// What is read doesn't tell.
         case unknown
     }
 
@@ -80,19 +80,21 @@ final class DeclaredTypes: SyntaxVisitor {
     private var paths: [SyntaxIdentifier: Path] = [:]
     /// The extensions that aren't read yet, each with the names its type is written with.
     private var extensions: [(node: ExtensionDeclSyntax, names: [String])] = []
-    private var enums: [(path: Path, position: AbsolutePosition)] = []
+    private var enums: [(path: Path, node: EnumDeclSyntax)] = []
     /// The last enum in the file with each name, of those whose cases can be states.
     private var enumsByName: [String: Path] = [:]
     /// What each typealias and each superclass turned out to be.
     private var resolved: [SyntaxIdentifier: Meaning] = [:]
 
-    init(in file: SourceFileSyntax) {
+    /// `outlines` are of what `file` uses from other files (#320).
+    init(in file: SourceFileSyntax, with outlines: [SourceFileSyntax] = []) {
         super.init(viewMode: .sourceAccurate)
-        walk(file)
+        for tree in outlines + [file] { walk(tree) }
         readExtensions()
-        for (path, _) in enums.sorted(by: { $0.position < $1.position }) where states(of: path) != nil {
-            enumsByName[path.last ?? ""] = path
-        }
+        let inOrder = enums.sorted { $0.node.position < $1.node.position }
+        // Those of `file` last, so that they are the ones found by name.
+        let ofFile = inOrder.filter { $0.node.root.id == file.id }
+        for (path, _) in inOrder + ofFile where states(of: path) != nil { enumsByName[path.last ?? ""] = path }
     }
 
     // MARK: - Lookup
@@ -266,7 +268,7 @@ final class DeclaredTypes: SyntaxVisitor {
         }
         declaration.enumCount = declaration.cases.isEmpty ? 0 : 1
         declare(node, as: declaration)
-        if let path = paths[node.id] { enums.append((path, node.position)) }
+        if let path = paths[node.id] { enums.append((path, node)) }
         return .visitChildren
     }
 

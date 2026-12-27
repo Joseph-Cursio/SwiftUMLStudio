@@ -37,8 +37,9 @@ public enum DetectionConfidence: String, Sendable, Hashable, Comparable {
     /// Shape is inferred — e.g., enum type deduced from the initializer
     /// (`@State var state = Tab.home`).
     case medium
-    /// Weakest signal — in one of the files, no assignment has a known
-    /// source, usually because none is in a switch over the property.
+    /// Weakest signal — no assignment has a known source, usually because none
+    /// is in a switch over the property. One of the files that declare the
+    /// type is enough, if there are several, such as one for each platform.
     case low
 
     public static func < (lhs: Self, rhs: Self) -> Bool {
@@ -60,8 +61,9 @@ public enum DetectionConfidence: String, Sendable, Hashable, Comparable {
 /// It is of one property of a class/struct/actor that tracks its state with an enum. Its
 /// transitions are the `self.prop = .case` assignments, from the state that a `switch` over the
 /// property shows it is in just before: the branch's case, or the one assigned since. One with no
-/// such state is left out, and a note says so. If no assignment to the property in a file has one,
-/// all of them there are from an unknown state, written `*`.
+/// such state is left out, and a note says so. If no assignment to the property has one, all are
+/// from an unknown state, written `*`. A type declared in several files, such as one for each platform, is
+/// read once for each, and has what all of them have.
 public struct StateMachineModel: Sendable, Hashable {
     public let hostType: String
     public let enumType: String

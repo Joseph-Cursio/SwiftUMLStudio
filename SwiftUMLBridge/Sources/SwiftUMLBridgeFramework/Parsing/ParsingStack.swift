@@ -40,18 +40,19 @@ enum ParsingStack {
     /// `source` parsed as a Swift file, as deep as `maximumNestingLevel`, with a chain of `[`
     /// nested past `NestedSquareBrackets.limit` cut short, so the parse ends (#148). A source nested
     /// past `maximumNestingLevel` is read only up to there (#307). `file`, where the source was read
-    /// from, names it in the notice that records either. Call it inside `run`.
+    /// from, names it in the notice that records either. Without `recordsNotices`, the second gives none, for
+    /// a part of a source that was read before. Call it inside `run`.
     /// For a cancelled caller (`callerIsCancelled`) it parses nothing, so every extractor finds
     /// nothing and a replaced Studio generation ends after reading its files, not parsing them:
     /// its result is dropped anyway (#236).
-    static func parse(_ source: String, file: URL? = nil) -> SourceFileSyntax {
+    static func parse(_ source: String, file: URL? = nil, recordsNotices: Bool = true) -> SourceFileSyntax {
         guard !callerIsCancelled else {
             var empty = Parser("")
             return SourceFileSyntax.parse(from: &empty)
         }
         var parser = Parser(NestedSquareBrackets.readable(source, file: file), maximumNestingLevel: maximumNestingLevel)
         let sourceFile = SourceFileSyntax.parse(from: &parser)
-        if let offset = unreadOffset(in: sourceFile) {
+        if recordsNotices, let offset = unreadOffset(in: sourceFile) {
             SourceReadNotices.record(.restOfFileUnread, file: file, source: source, offset: offset)
         }
         return sourceFile

@@ -131,7 +131,7 @@ Run with `--list` to see what was found at each confidence level:
 swiftumlbridge state Sources/ --list
 ```
 
-If nothing is found, check that the assignment is written `state = .next` in a `func`, not in a closure of a SwiftUI `body`, an observer or an initializer; that the property's type is the enum's plain name, not an optional; and that the enum, the property and the function are in one file. [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature) lists what is found and what isn't.
+If nothing is found, check that the assignment is written `state = .next` in a `func`, not in a closure of a SwiftUI `body`, an observer or an initializer; that the property's type is the enum's plain name, not an optional; and that the paths you pass include the files with the enum and the property, if they aren't in the function's file. [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature) lists what is found and what isn't.
 
 If a candidate is reported at medium confidence, its property has no written type: write `var state: Light = .red` rather than `var state = Light.red`. If it is reported at low confidence, the heuristic found signals 1 and 2 but no assignment it can tell the starting state of: none is under a `case` of a `switch` over the property, or each comes after the property was given a value that isn't a written case, such as `state = next()`. Either write one that is, or render the partial machine with `--state HostType.EnumType` anyway.
 

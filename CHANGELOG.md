@@ -150,6 +150,16 @@ do not.
 
 ### Fixed — Bridge
 
+- **State machines are found across files** (#320). The enum, the property and
+  the functions that assign it had to be in one file, so an enum in
+  `Phase.swift` or an extension in `Job+Start.swift` gave no candidate, or one
+  without some of its transitions. Where a name can mean several types, the
+  file's own is meant, and otherwise one nested in the property's type, or the
+  nearest by folder that the file can see. An enum of an unrelated type in the
+  file no longer stands in for one in another file. A type and its extensions
+  now count together: an assignment with no known starting state no longer
+  makes the confidence low because it is in another file than the `switch`, and
+  is in the note on what the diagram leaves out.
 - **Mermaid, Nomnoml and SVG class diagrams show a method's `async` and
   `throws`** (#305), and so does Studio's canvas. Only PlantUML did. They
   follow the parentheses, as in `load() async throws`, and in Mermaid the `$`
