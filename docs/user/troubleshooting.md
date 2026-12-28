@@ -328,7 +328,7 @@ Expected on first use, and again after a decline or after turning the Settings t
 
 The preview pipeline differs by format:
 
-- **PlantUML** — rendered by planttext.com via WebView. This is the only format that needs the network: with no connection the preview stays blank while the Markup tab still shows the source. (Before you allow the upload, the preview shows the consent card rather than a blank pane.)
+- **PlantUML** — rendered by planttext.com via WebView. This is the only format that needs the network: with no connection the preview stays blank while the Markup tab still shows the source. (Before you allow the upload, the preview shows the consent card rather than a blank pane. A diagram too big for a web address shows **Too Big for planttext.com**, and nothing is sent: use **Use SVG Instead**, or choose fewer files.)
 - **Mermaid, Nomnoml** — rendered via WebView from JavaScript bundled into the app. These work offline; there is no CDN fallback, so a blank preview here means a WebKit asset failure (rare) rather than a network problem. Check the in-app log for a missing `mermaid.min.js`, `nomnoml.js`, or `graphre.js`.
 - **Native SVG / Canvas** (class / sequence / activity / dependency / state / component) — rendered locally. A blank preview here means the layout pass found no nodes, which usually indicates an upstream extraction failure rather than a render bug.
 

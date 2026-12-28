@@ -310,7 +310,7 @@ If the SVG layout fails for a class diagram or dependency graph, the canvas plac
 
 You can switch formats after generation — click **Generate** again to re-render in the new format. The format picker exposes all four cases, and the active script's `format` field controls which renderer is used in the preview pane.
 
-In Explorer Mode, the format is not exposed — the app uses the build's default for the visual preview (PlantUML in the direct download build, Mermaid in the App Store build). A PlantUML preview asks before anything is sent, exactly as in Developer Mode, and **Use Mermaid Instead** is how Explorer switches to a local format.
+In Explorer Mode, the format is not exposed — the app uses the build's default for the visual preview (PlantUML in the direct download build, Mermaid in the App Store build). A PlantUML preview asks before anything is sent, exactly as in Developer Mode, and **Use Mermaid Instead** is how Explorer switches to a local format. A diagram too big for planttext.com isn't asked about: the preview says so and offers **Use SVG Instead**.
 
 ### PlantUML Sends Your Diagram Source to a Third Party
 
@@ -335,6 +335,12 @@ diagram type — the preview shows a card describing the upload instead:
 - **Use Mermaid Instead** switches the diagram to Mermaid, which renders
   locally, and remembers that too: a build that defaults to PlantUML starts in
   Mermaid on the next launch. Picking PlantUML again later shows the card again.
+
+A diagram too big for a web address, longer than 8,000 characters once
+encoded, is never sent, whatever you answered. The preview says **Too Big for
+planttext.com** and offers **Use SVG Instead**, which is drawn on your Mac at
+any size. State and ER diagrams have no SVG, so there it offers **Use Mermaid
+Instead**.
 
 Generating PlantUML is local, so **Export** (in either mode) and Developer
 Mode's **Markup** tab work without agreeing to anything. The card appears in

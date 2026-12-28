@@ -882,7 +882,7 @@ In the left sidebar, find the **Suggested Diagrams** section. You should see sug
 - "See how your types are connected" — generates a class diagram of all types.
 - "Deep dive into ClassDiagramGenerator" — generates a focused diagram centered on the most-connected type.
 
-Click **"See how your types are connected."** The detail pane switches from the dashboard to a rendered class diagram preview — the same output you produced with the CLI in Part 1, but without typing any commands.
+Click **"See how your types are connected."** The detail pane switches from the dashboard to the preview. This build draws class diagrams as PlantUML, and this one is too big for planttext.com, so the preview says **Too Big for planttext.com**. Click **Use SVG Instead** to see the class diagram, drawn on your Mac without typing any commands.
 
 ### Step 28 — Switch to Developer Mode
 
@@ -894,7 +894,7 @@ The layout changes to a three-pane view:
 - **Middle pane** — read-only source code of the currently selected file. Click a `.swift` file under the **Files** tab to load it.
 - **Right pane** — a thin **inspector strip** at the top holding the Format picker and the active mode's controls, with tabbed **Dashboard**, **Preview**, and **Markup** tabs below.
 
-Switch to the **Markup** tab to see the raw PlantUML or Mermaid text — useful for copying into version control or another tool.
+Pick **PlantUML** or **Mermaid** in the Format picker, and switch to the **Markup** tab to see the diagram's raw text — useful for copying into version control or another tool.
 
 In Developer Mode you have full control:
 

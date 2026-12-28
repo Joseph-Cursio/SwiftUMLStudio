@@ -77,7 +77,8 @@ struct DiagramPreviewView: View {
                 script: script,
                 requestedFormat: viewModel.diagramFormat,
                 consent: consent,
-                onUseMermaid: useMermaid
+                onUseMermaid: useMermaid,
+                onUseSVG: useSVG
             )
         }
     }
@@ -163,6 +164,11 @@ struct DiagramPreviewView: View {
     private var useMermaid: (() -> Void)? {
         guard viewModel.canRegenerate else { return nil }
         return { viewModel.switchToMermaid() }
+    }
+
+    private var useSVG: (() -> Void)? {
+        guard viewModel.canRegenerate, viewModel.diagramMode.hasSVG else { return nil }
+        return { viewModel.switchToSVG() }
     }
 
     private var showsViewportControls: Bool {

@@ -786,6 +786,10 @@ do not.
 
 ### Fixed — Studio
 
+- **The PlantUML preview sends planttext.com no diagram too big for a web
+  address.** Past 8,000 characters it says so in place of the preview, without
+  asking for consent, and offers **Use SVG Instead**. State and ER diagrams
+  have no SVG, so there it offers **Use Mermaid Instead**.
 - **A banner names each file nested too deep to read whole** (#307). **Part of
   a file is missing from this diagram** shows above the diagram, with the line
   and column where reading stopped. It shows as well when the state machines or
