@@ -199,6 +199,16 @@ The paths or the package you passed, filtered by the config's `files.include` / 
 
 Before this was an error, the same run printed a diagram of every Swift file under the working directory — the files the filters had just ruled out.
 
+### `The diagram is too big for planttext.com`
+
+A PlantUML diagram goes to planttext.com inside the web address, and one longer than 8,000 characters isn't opened. Nothing was sent. Any of these gets you the diagram:
+
+- `--format svg` draws it on your Mac, at any size. `state` and `er` have no SVG; use `--format mermaid` there, which opens at mermaid.live.
+- `--output consoleOnly > diagram.puml` saves the PlantUML, for a local PlantUML install.
+- Fewer files, or the settings under [Diagram is too busy](#diagram-is-too-busy), make the diagram smaller.
+
+Up to v1.2.0 the browser opened an address of any length.
+
 ---
 
 ## Diagram Quality

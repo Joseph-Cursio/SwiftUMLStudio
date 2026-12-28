@@ -89,15 +89,13 @@ extension SwiftUMLBridgeCLI {
 
             BridgeLogger.shared.info("SDK: \(sdk ?? "no SDK path provided")")
 
-            let presenter = output.reportingPresenter
             if let package {
-                await presenter.present(script: try packageScript(at: package, with: bridgeConfig))
+                try await output.present(packageScript(at: package, with: bridgeConfig))
                 return
             }
-            await ClassDiagramGenerator().generate(
-                for: try chosenFiles(honoring: bridgeConfig.files).map(\.path), with: bridgeConfig,
-                presentedBy: presenter, sdkPath: sdk
-            )
+            try await output.present(ClassDiagramGenerator().generateScript(
+                for: chosenFiles(honoring: bridgeConfig.files).map(\.path), with: bridgeConfig, sdkPath: sdk
+            ))
         }
 
         /// The diagram of the package at `path`, of the files in its targets that `configuration`

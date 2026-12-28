@@ -148,9 +148,22 @@ With `--output browser` (the default) or `browserImageOnly`, where the diagram g
 
 | Produced | Browser output |
 |---|---|
+| PlantUML | Opened at planttext.com, or not at all when the diagram is [too big](#diagrams-too-big-for-planttextcom) |
 | SVG document | Written to `diagram.svg` in the temporary directory, replacing any earlier one, and opened with the app macOS has registered for `.svg` files |
 | Nomnoml (`classdiagram`, `deps`) | Opened at nomnoml.com |
 | Mermaid fallback from `--format nomnoml` (`sequence`, `activity`, `state`, `er`, `component`) or `--format svg` (`state`, `er`) | Opened at mermaid.live, as with `--format mermaid` |
+
+#### Diagrams too big for planttext.com
+
+A planttext.com address holds the whole diagram. When it would be longer than 8,000 characters, the command opens nothing, sends nothing, and exits with status 1:
+
+```
+Error: The diagram is too big for planttext.com: its address would have 27668 characters, and the limit is 8000. Nothing was opened or sent. Use --format svg to draw it on this Mac, or --output consoleOnly to print it.
+```
+
+For `state` and `er`, which have no SVG, the message names `--format mermaid` instead. The address holds compressed text, so the limit is often reached at 25,000 to 40,000 characters of PlantUML: a class diagram of a whole library is usually over it, and a `deps` graph rarely is.
+
+RFC 9110 recommends that everything on the web support addresses of at least 8,000 bytes, and web servers' own defaults are close to that. What planttext.com accepts isn't documented. Up to v1.2.0 there was no limit, and the browser opened an address of any length.
 
 ---
 
@@ -1265,8 +1278,8 @@ Controlled by the `--output` CLI flag, on every subcommand.
 
 | Value | PlantUML behavior | Mermaid behavior |
 |---|---|---|
-| `browser` | Opens interactive planttext.com editor | Opens Mermaid Live editor (`mermaid.live`) |
-| `browserImageOnly` | Opens a PNG render at planttext.com | Same as `browser` for Mermaid |
+| `browser` | Opens interactive planttext.com editor, unless the diagram is [too big](#diagrams-too-big-for-planttextcom) | Opens Mermaid Live editor (`mermaid.live`) |
+| `browserImageOnly` | Opens a PNG render at planttext.com, with the same limit | Same as `browser` for Mermaid |
 | `consoleOnly` | Prints raw PlantUML to stdout | Prints raw Mermaid to stdout |
 
 Nomnoml output opens at nomnoml.com for both browser values, and `consoleOnly` prints the Nomnoml text. SVG output is written to `diagram.svg` in the temporary directory and opened for both browser values, and `consoleOnly` prints the SVG document. See [Formats by Subcommand](#formats-by-subcommand) for which subcommands produce each.
@@ -2030,6 +2043,18 @@ init(format: BrowserPresentationFormat = .default)
 | `.mermaid` | any | `https://mermaid.live/view#base64:<base64json>` |
 | `.nomnoml` | any | `https://nomnoml.com/#view/<percent-encoded>` |
 | `.svg` | any | `diagram.svg` in the temporary directory, where the script text is written first |
+
+A PlantUML address longer than `PlantTextURL.maximumLength` (8,000 characters) isn't opened: the presenter logs an error and returns. To handle that yourself, ask for the address first:
+
+```swift
+public enum PlantTextURL {
+    static let maximumLength: Int
+    // nil when the script isn't PlantUML
+    static func url(for script: any DiagramOutputting, as format: BrowserPresentationFormat) throws(TooLong) -> URL?
+
+    struct TooLong: Error, Equatable { let length: Int }
+}
+```
 
 ---
 

@@ -8,7 +8,9 @@ public enum BrowserPresentationFormat: Sendable {
     case `default`
 }
 
-/// Compress diagram into a URL and open in browser
+/// Compress diagram into a URL and open in browser. A PlantUML diagram too big for one
+/// (`PlantTextURL.maximumLength`) isn't opened, and planttext.com isn't contacted: an error is
+/// logged. To handle that yourself, ask for its address first (`PlantTextURL.url(for:as:)`).
 public struct BrowserPresenter: DiagramPresenting {
     public private(set) var format: BrowserPresentationFormat
 
@@ -20,16 +22,14 @@ public struct BrowserPresenter: DiagramPresenting {
         let url: URL?
         switch script.format {
         case .plantuml:
-            let encodedText = script.encodeText()
-            switch format {
-            case .png:
-                url = URL(string: "https://www.planttext.com/api/plantuml/png/\(encodedText)")
-
-            case .svg:
-                url = URL(string: "https://www.planttext.com/api/plantuml/svg/\(encodedText)")
-
-            default:
-                url = URL(string: "https://www.planttext.com/?text=\(encodedText)")
+            do {
+                url = try PlantTextURL.url(for: script, as: format)
+            } catch {
+                BridgeLogger.shared.error(
+                    "the diagram is too big for planttext.com: its address has \(error.length) characters, "
+                        + "and at most \(PlantTextURL.maximumLength) are sent"
+                )
+                return
             }
 
         case .mermaid:
