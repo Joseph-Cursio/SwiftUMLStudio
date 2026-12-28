@@ -34,13 +34,13 @@ struct NestedTypeCallsTests {
         extension Shop.Order { func pack() { seal(); Self.count(); Box.close() }; static func count() {} }
         """
         #expect(try calls("Shop.Order.place", in: body, anExtension) == [
-            "Order -> Order.pack", "Order -> Order.seal", "Order -> Order.count", "Order -> Box.close",
-            "Order -> Tape.cut",
+            "Order -> Order.pack", "Order -> Order.seal", "Order -> Tape.cut", "Order -> Order.count",
+            "Order -> Box.close",
         ])
         // The entry's type is named as its method is declared, as before.
         #expect(try calls("Shop.Order.pack", in: body, anExtension) == [
-            "Shop.Order -> Shop.Order.seal", "Shop.Order -> Shop.Order.count", "Shop.Order -> Box.close",
-            "Shop.Order -> Tape.cut",
+            "Shop.Order -> Shop.Order.seal", "Shop.Order -> Tape.cut", "Shop.Order -> Shop.Order.count",
+            "Shop.Order -> Box.close",
         ])
     }
 
@@ -219,8 +219,8 @@ struct NestedTypeCallsTests {
         enum Shop { struct Order: Sealing { func place() { seal() } } }
         enum Run { static func go() { Shop.Order().place(); Order().other() } }
         """) == [
-            "Run -> Shop.Order.place", "Run -> Shop.Order", "Run -> Order.other", "Run -> Run.Order",
-            "Shop.Order -> Shop.Order.seal", "Order -> Order.seal", "Order -> Right.call",
+            "Run -> Shop.Order", "Run -> Shop.Order.place", "Shop.Order -> Shop.Order.seal", "Order -> Right.call",
+            "Run -> Run.Order", "Run -> Order.other", "Order -> Order.seal",
         ])
     }
 
@@ -236,7 +236,7 @@ struct NestedTypeCallsTests {
                 func measure() -> Int { 0 }
             }
         } }
-        """) == ["Step -> Tape.one", "Step -> Step.prepare", "Step -> Step.measure", "Step -> Tape.cut"])
+        """) == ["Step -> Tape.one", "Step -> Step.prepare", "Step -> Tape.cut", "Step -> Step.measure"])
     }
 
     @Test("A method reached by two names is followed once, under the first")
@@ -246,7 +246,7 @@ struct NestedTypeCallsTests {
             static func place() { log(); Shop.Order.log() }
             static func log() { Till.print() }
         } }
-        """) == ["Order -> Order.log", "Order -> Shop.Order.log", "Order -> Till.print"])
+        """) == ["Order -> Order.log", "Order -> Till.print", "Order -> Shop.Order.log"])
     }
 
     @Test("Whether a method in an extension is async decides for a call that an await covers")
@@ -259,6 +259,6 @@ struct NestedTypeCallsTests {
             func count() -> Int { 0 }
             static func sum() -> Int { 0 }
         }
-        """) == ["Order ~> Order.save", "Order ~> Order.total", "Order -> Order.count", "Order -> Shop.Order.sum"])
+        """) == ["Order ~> Order.total", "Order -> Order.count", "Order -> Shop.Order.sum", "Order ~> Order.save"])
     }
 }

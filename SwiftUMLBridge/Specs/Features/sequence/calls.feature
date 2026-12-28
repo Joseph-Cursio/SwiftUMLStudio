@@ -92,8 +92,8 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Order.place are:
         | from  | to    | call      |
         | Order | ?     | pack()    |
-        | Order | ?     | rounded() |
         | Order | Order | total()   |
+        | Order | ?     | rounded() |
         | Order | ?     | log()     |
 
     Scenario: A call to the result of a type's method isn't resolved either
@@ -108,8 +108,8 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call   |
-        | Order | ?     | save() |
         | Order | Store | make() |
+        | Order | ?     | save() |
         | Order | ?     | save() |
 
     Scenario: A call to Self goes to the same type
@@ -144,8 +144,8 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Order.place are:
         | from  | to     | call         |
         | Order | Order  | log()        |
-        | Order | Mailer | send()       |
         | Order | Order  | Mailer()     |
+        | Order | Mailer | send()       |
         | Order | Order  | completion() |
 
     # A name with only a dot in front belongs to the type that is expected there, here State. It is drawn as the
@@ -238,7 +238,7 @@ Feature: A sequence diagram draws the calls that a method makes
 
   Rule: Every call in the method's body is drawn
 
-    Scenario: A call comes before those in its arguments
+    Scenario: The calls in a call's arguments come before it, as they run first
       Given the Swift source:
         """swift
         struct Order {
@@ -247,15 +247,11 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call     |
-        | Order | Order | charge() |
-        | Order | Order | total()  |
         | Order | Order | items()  |
+        | Order | Order | total()  |
+        | Order | Order | charge() |
 
-    # That is the reverse of the source, and of the order in which they run. A call is also drawn before those in its
-    # arguments, as above, which run first.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/339
-    @undecided
-    Scenario: A chain of calls is drawn from its end
+    Scenario: A chain of calls is drawn from its start
       Given the Swift source:
         """swift
         struct Order {
@@ -264,9 +260,39 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call     |
-        | Order | ?     | first()  |
-        | Order | ?     | sorted() |
         | Order | Order | items()  |
+        | Order | ?     | sorted() |
+        | Order | ?     | first()  |
+
+    Scenario: The calls in a closure come after the call that it is passed to
+      Given the Swift source:
+        """swift
+        struct Order {
+            func place() { retry(times()) { pack() } }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call    |
+        | Order | Order | times() |
+        | Order | Order | retry() |
+        | Order | Order | pack()  |
+
+    Scenario: The calls in a defer come at the end
+      Given the Swift source:
+        """swift
+        struct Order {
+            func place() {
+                open()
+                defer { close() }
+                pack()
+            }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call    |
+        | Order | Order | open()  |
+        | Order | Order | pack()  |
+        | Order | Order | close() |
 
     Scenario: Calls in conditions, branches, loops and closures count
       Given the Swift source:
@@ -366,8 +392,8 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Shop.Order.place are:
         | from       | to         | call    |
         | Order      | Order      | pack()  |
-        | Order      | Shop.Order | log()   |
         | Order      | Box        | close() |
+        | Order      | Shop.Order | log()   |
         | Shop.Order | Console    | show()  |
 
     Scenario: Of two types with the same name, a call to self stays in its own
@@ -412,10 +438,7 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Console | show()  |
         | Order | Till    | print() |
 
-    # A sequence diagram is read as time going down, but check() runs before charge() here.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/339
-    @undecided
-    Scenario: The calls of a method come together, before those of the methods that it calls
+    Scenario: The calls of a method come right after the call to it
       Given the Swift source:
         """swift
         struct Order {
@@ -430,8 +453,8 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Order.place are:
         | from  | to    | call       |
         | Order | Order | validate() |
-        | Order | Order | charge()   |
         | Order | Order | check()    |
+        | Order | Order | charge()   |
         | Order | Order | pay()      |
 
     Scenario: Calls are followed three deep, or as deep as --depth says
@@ -473,8 +496,8 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Order.place at depth 9 are:
         | from  | to    | call    |
         | Order | Order | retry() |
-        | Order | Order | retry() |
         | Order | Order | place() |
+        | Order | Order | retry() |
 
     Scenario: A function inside the method is followed too
       Given the Swift source:
@@ -636,9 +659,9 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call     | async |
-        | Order | Order | save()   | yes   |
         | Order | Order | total()  | yes   |
         | Order | Order | number() |       |
+        | Order | Order | save()   | yes   |
 
     # The value of the task is waited for. The call that starts the task returns at once.
     Scenario: Waiting for a property of a new instance

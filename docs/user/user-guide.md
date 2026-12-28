@@ -462,6 +462,8 @@ swiftumlbridge sequence Sources/ --entry MyService.run --depth 6
 
 Each `Type.method` pair is visited at most once regardless of depth, so cycles in the call graph are safe.
 
+Calls are drawn in the order they run: the calls of a method come right after the call to it, and those in a call's arguments come before it. See [Call order](reference.md#call-order).
+
 ### How Calls Are Resolved
 
 The extractor analyzes each `FunctionCallExprSyntax` node found in a function body. Resolution is static and pattern-based:

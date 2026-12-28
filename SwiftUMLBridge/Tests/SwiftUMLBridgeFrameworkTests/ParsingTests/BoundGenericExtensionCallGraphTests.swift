@@ -139,9 +139,9 @@ struct BoundGenericExtensionCallGraphTests {
         ("[1].map()", nil),
     ] as [(String, String?)])
     func specialisedReceiver(call: String, calleeType: String?) {
-        // The member call is the first edge; `Foo()` adds one of its own for the initialiser.
+        // The member call is the last edge; `Foo()` adds one of its own for the initialiser before it.
         let edges = CallGraphExtractor.extract(from: "struct Caller { func go() { \(call) } }").edges
-        #expect(edges.first?.calleeType == calleeType)
+        #expect(edges.last?.calleeType == calleeType)
     }
 
     @Test("a state machine driven from the extension is found on its type")

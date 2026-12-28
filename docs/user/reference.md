@@ -270,6 +270,8 @@ An enum case in a pattern and the condition of an `#if` aren't calls: see [Call 
 
 Unresolved calls appear in the diagram as notes rather than arrows and are not expanded further during traversal.
 
+**Order:** Calls are drawn in the order they run, as far as the source tells. See [Call order](#call-order).
+
 **`await` detection:** These calls are marked as async and rendered with a distinct arrow style:
 
 - The call that `await` is applied to, also when a property or an element of its result is read: `load()` in `await load()`, `await (load())` and `await load().count`. In `await (first(), second())` it is both.
@@ -944,7 +946,19 @@ Of several overloads, a call is followed into those that fit its argument labels
 
 Any other call is matched by name, and nothing tells which type Swift means. If both a top-level `Order` and `Shop.Order` have a `log()`, the calls of both can be drawn for `Order.log()`. So can those of another type called `Order` for a bare `log()` that its own type doesn't declare, as when it is inherited.
 
-A nested type is drawn under the name that each call has for it, so one type can be two participants, `Order` and `Shop.Order`. The calls of a method that is followed come from the participant that the first call to it went to. The type of the entry is named as its method is declared: `Order` in its own body, `Shop.Order` in an extension.
+A nested type is drawn under the name that each call has for it, so one type can be two participants, `Order` and `Shop.Order`. The calls of a method that is followed come from the participant that the call it is followed from went to (see [Call order](#call-order)). The type of the entry is named as its method is declared: `Order` in its own body, `Shop.Order` in an extension.
+
+#### Call order
+
+Time goes down in a sequence diagram, so calls are drawn in the order they run:
+
+- What a call is made on and passes comes before it: `items()`, `total()`, `charge()` for `charge(items().total())`.
+- The calls in a closure come after the call or subscript that it is passed to, and those in a `defer` at the end of the code around it.
+- The calls of a method that is followed come right after the call to it. The calls in a closure that it is passed come after those.
+
+The source doesn't tell when a stored or escaping closure runs, or which branch is taken. A closure that isn't passed to a call is drawn where it is written, and all branches are drawn, one after the other. A call written for an `@autoclosure` parameter, as in `assert(isReady())`, is drawn before the call like any other argument, though it runs inside it.
+
+A method is followed once. If several calls reach it, that is from the one nearest to the entry point, and of those equally near, the first.
 
 #### Sequence diagram limitations
 
@@ -2045,8 +2059,7 @@ An in-memory graph of `CallEdge` values extracted from Swift source. Used intern
 init(edges: [CallEdge])
 var edges: [CallEdge]
 
-// Depth-limited BFS from the given entry point.
-// Returns all traversed edges in order; stops at maxDepth.
+// The edges reachable from the given entry point, in the order the calls run; stops at maxDepth.
 func traverse(from entryType: String, entryMethod: String, maxDepth: Int) -> [CallEdge]
 ```
 

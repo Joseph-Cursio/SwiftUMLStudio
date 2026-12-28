@@ -2,6 +2,15 @@ import SwiftSyntax
 
 /// What a call is made on.
 extension ExprSyntax {
+    /// Whether a call of it calls into the type around it: a bare name, `.name`, `self.name`,
+    /// `self().name`, or the same with `Self`.
+    var isMemberOfTypeAround: Bool {
+        if self.is(DeclReferenceExprSyntax.self) { return true }
+        guard let member = self.as(MemberAccessExprSyntax.self) else { return false }
+        guard let base = member.base else { return true }
+        return (base.instantiatedType ?? base).isSelf
+    }
+
     /// Whether this is `self` or `Self`. Told from the token, so a comment beside it does not count
     /// and `` `self` `` is `self` as well, though `canonicalName` keeps its backticks.
     var isSelf: Bool {
