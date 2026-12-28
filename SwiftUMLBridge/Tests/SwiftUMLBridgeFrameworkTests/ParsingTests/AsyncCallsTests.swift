@@ -103,7 +103,7 @@ struct AsyncCallsTests {
 
     @Test("A synchronous method in an argument stays synchronous")
     func synchronousArgument() throws {
-        #expect(try calls("await save(size())", members: Self.declared) == ["save async", "size"])
+        #expect(try calls("await save(size())", members: Self.declared) == ["size", "save async"])
     }
 
     @Test("A synchronous method of the type stays synchronous beside what is waited for", arguments: [
@@ -162,20 +162,20 @@ struct AsyncCallsTests {
     @Test("A rethrowing kind of async, reasync, says nothing")
     func reasync() throws {
         let members = "func load(_ body: () async -> Int) reasync -> Int { 1 }"
-        #expect(try calls("await save(load(body))", members: members) == ["save async", "load"])
+        #expect(try calls("await save(load(body))", members: members) == ["load", "save async"])
     }
 
     @Test("The overload that the arguments fit decides")
     func overloadByLabel() throws {
         let members = "func load() -> Int { 1 }\nfunc load(from place: Int) async -> Int { 2 }"
-        #expect(try calls("await save(load())", members: members) == ["save async", "load"])
-        #expect(try calls("await save(load(from: 1))", members: members) == ["save async", "load async"])
+        #expect(try calls("await save(load())", members: members) == ["load", "save async"])
+        #expect(try calls("await save(load(from: 1))", members: members) == ["load async", "save async"])
     }
 
     @Test("A function local to the body decides, not the member of its name")
     func localFunction() throws {
         let body = "func load() async -> Int { 1 }\nawait save(load())"
-        #expect(try calls(body, members: "func load() -> Int { 2 }") == ["save async", "load async"])
+        #expect(try calls(body, members: "func load() -> Int { 2 }") == ["load async", "save async"])
     }
 
     @Test("A method declared in another file or an extension of another type is found")

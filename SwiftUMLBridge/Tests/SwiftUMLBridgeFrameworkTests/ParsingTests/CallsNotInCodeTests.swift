@@ -24,12 +24,12 @@ struct CallsNotInCodeTests {
         ("Self.log()", ["Order.log"]),
         ("`Self`.log()", ["Order.log"]),
         ("Self /* the type */ .log()", ["Order.log"]),
-        ("Self().log()", ["Order.log", "Order.Self"]),
-        ("Self.init().log()", ["Order.log", "Order.init"]),
+        ("Self().log()", ["Order.Self", "Order.log"]),
+        ("Self.init().log()", ["Order.init", "Order.log"]),
         ("Self.Line.make()", ["Order.Line.make"]),
         ("Self.shared.log()", ["Order.shared.log"]),
         ("Self /* the type */ .shared.log()", ["Order.shared.log"]),
-        ("Self.make().log()", ["?.log", "Order.make"]),
+        ("Self.make().log()", ["Order.make", "?.log"]),
         ("SelfTest.log()", ["SelfTest.log"]),
     ])
     func selfType(statement: String, expected: [String]) {
@@ -72,16 +72,16 @@ struct CallsNotInCodeTests {
     }
 
     @Test("what a call or a subscript gives is not a type", arguments: [
-        ("Store.make().save()", ["?.save", "Store.make"]),
-        ("Store.make().queue.save()", ["?.save", "Store.make"]),
-        ("Store.make()?.save()", ["?.save", "Store.make"]),
+        ("Store.make().save()", ["Store.make", "?.save"]),
+        ("Store.make().queue.save()", ["Store.make", "?.save"]),
+        ("Store.make()?.save()", ["Store.make", "?.save"]),
         ("Store.all[0].save()", ["?.save"]),
         ("Store.all[0].queue.save()", ["?.save"]),
         ("Store.shared?.save()", ["?.save"]),
         ("Store.shared!.save()", ["?.save"]),
-        ("Store().queue.save()", ["?.save", "Order.Store"]),
-        ("Task.detached { }.cancel()", ["?.cancel", "Task.detached"]),
-        (".init().save()", ["?.save", "Order.init"]),
+        ("Store().queue.save()", ["Order.Store", "?.save"]),
+        ("Task.detached { }.cancel()", ["Task.detached", "?.cancel"]),
+        (".init().save()", ["Order.init", "?.save"]),
     ])
     func value(statement: String, expected: [String]) {
         #expect(calls(in: statement) == expected)
@@ -89,12 +89,12 @@ struct CallsNotInCodeTests {
 
     @Test("a type, and what its initializer gives, still are", arguments: [
         ("Store.save()", ["Store.save"]),
-        ("Store().save()", ["Store.save", "Order.Store"]),
-        ("Store.init().save()", ["Store.save", "Store.init"]),
-        ("Store.Shelf.init().save()", ["Store.Shelf.save", "Store.Shelf.init"]),
-        ("Box<Int>.init().save()", ["Box.save", "Box.init"]),
-        ("Task { }.cancel()", ["Task.cancel", "Order.Task"]),
-        ("[Int]().sorted()", ["Array.sorted", "?.[Int]"]),
+        ("Store().save()", ["Order.Store", "Store.save"]),
+        ("Store.init().save()", ["Store.init", "Store.save"]),
+        ("Store.Shelf.init().save()", ["Store.Shelf.init", "Store.Shelf.save"]),
+        ("Box<Int>.init().save()", ["Box.init", "Box.save"]),
+        ("Task { }.cancel()", ["Order.Task", "Task.cancel"]),
+        ("[Int]().sorted()", ["?.[Int]", "Array.sorted"]),
         ("Store.shared.save()", ["Store.shared.save"]),
         ("Box<Int>.shared.save()", ["Box<Int>.shared.save"]),
     ])

@@ -216,6 +216,14 @@ do not.
   that overload is followed as well. A call that no overload fits, as when the
   method is a superclass's, was followed into every overload too, and now into
   none. An argument label is the same with and without backticks.
+- **Sequence diagrams draw calls in the order they run** (#339). If `place()`
+  calls `validate()` and then `charge()`, the calls that `validate()` makes come
+  between the two, where they came below both. `items().sorted().first()` is
+  drawn from `items()` on, where it was from its end, and the calls in a call's
+  arguments come before it. Those in a closure still come after the call that it
+  is passed to, and those in a `defer` now come at the end of the code around
+  it. Which calls are drawn hasn't changed. `CallGraph.traverse` gives its edges
+  in the new order too.
 - **A state diagram starts at the case its property is declared with**
   (#319). With `var phase: Phase = .running` the start marker still pointed
   at the enum's first case. It does so now only if no case can be read
