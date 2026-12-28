@@ -54,12 +54,7 @@ extension LayoutGraphBuilder {
             let name = lookup.qualifiedName(ofWritten: written, from: scope)
             let (type, kindIsSure) = lookup.typeWithSureKind(name, from: scope, kinds: aliasKinds)
             guard let type else {
-                let end = fallback(
-                    named: name.name, resolving: lookup.sureResolvedName(of: name, from: scope),
-                    throughInheritedAlias: lookup.meansInheritedAlias(name, from: scope),
-                    startingAtAlias: lookup.startsAtTypealias(name, from: scope)
-                )
-                return (end, false)
+                return endOfUnfound(written, read: name, from: scope)
             }
             return (node(for: type, named: name.name), type.kind == .protocol && (kindIsSure || type.nodeId != nil))
         }
@@ -72,11 +67,7 @@ extension LayoutGraphBuilder {
             case let .named(written, scope):
                 let name = lookup.qualifiedName(ofWritten: written, from: scope)
                 guard let type = lookup.type(name, from: scope) else {
-                    return fallback(
-                        named: name.name, resolving: lookup.sureResolvedName(of: name, from: scope),
-                        throughInheritedAlias: lookup.meansInheritedAlias(name, from: scope),
-                        startingAtAlias: lookup.startsAtTypealias(name, from: scope)
-                    )
+                    return endOfUnfound(written, read: name, from: scope).id
                 }
                 return node(for: type, named: name.name)
 
@@ -90,16 +81,50 @@ extension LayoutGraphBuilder {
                 return node(for: type, named: name)
 
             case let .extended(declaration, name, scope, isSugared):
-                // With no type of that name visible there, the extension stands for itself.
-                guard let type = lookup.extendedType(named: name, from: scope, isSugared: isSugared) else {
-                    if let nodeId = idForDeclaration[declaration] { return nodeId }
-                    return fallback(named: name, resolving: lookup.resolvedExtendedName(
-                        named: name, from: scope, isSugared: isSugared
-                    ))
-                }
-                // For a hidden type, this very extension is its stand-in: its own lookup found it.
-                return type.nodeId ?? idForDeclaration[declaration] ?? standIn(for: type.declaration, named: name)
+                return extendedEnd(of: declaration, named: name, from: scope, isSugared: isSugared)
+
+            case let .extensionEdge(declaration, name, scope, isSugared):
+                return extendedInFolder(named: name, from: scope, isSugared: isSugared)
+                    ?? extendedEnd(of: declaration, named: name, from: scope, isSugared: isSugared)
             }
+        }
+
+        /// The end of `EdgeEnd.extended` for the extension `declaration`.
+        private func extendedEnd(
+            of declaration: ObjectIdentifier, named name: String, from scope: Scope, isSugared: Bool
+        ) -> String? {
+            // With no type of that name visible there, the extension stands for itself.
+            guard let type = lookup.extendedType(named: name, from: scope, isSugared: isSugared) else {
+                if let nodeId = idForDeclaration[declaration] { return nodeId }
+                return fallback(named: name, resolving: lookup.resolvedExtendedName(
+                    named: name, from: scope, isSugared: isSugared
+                ))
+            }
+            // For a hidden type, this very extension is its stand-in: its own lookup found it.
+            return type.nodeId ?? idForDeclaration[declaration] ?? standIn(for: type.declaration, named: name)
+        }
+
+        /// The box of the type an extension extends when only a target's folder tells it.
+        private func extendedInFolder(named name: String, from scope: Scope, isSugared: Bool) -> String? {
+            guard !isSugared, lookup.extendedType(named: name, from: scope, isSugared: false) == nil else { return nil }
+            return lookup.typeInFolder(named: name, from: scope)?.nodeId
+        }
+
+        /// The end for `written`, which the lookup reads as `name` and finds no type for: the box of
+        /// the type it means by a target's folder, else as `fallback` has it, as for a hidden type; and
+        /// whether that type is a protocol.
+        private func endOfUnfound(
+            _ written: String, read name: QualifiedName, from scope: Scope
+        ) -> (id: String?, isProtocol: Bool) {
+            let type = lookup.typeInFolder(named: written, from: scope)
+            let isProtocol = type?.kind == .protocol
+            if let nodeId = type?.nodeId { return (nodeId, isProtocol) }
+            let end = fallback(
+                named: name.name, resolving: lookup.sureResolvedName(of: name, from: scope),
+                throughInheritedAlias: lookup.meansInheritedAlias(name, from: scope),
+                startingAtAlias: lookup.startsAtTypealias(name, from: scope)
+            )
+            return (end, isProtocol)
         }
 
         /// The node an edge to `type` ends on: its own, or for a hidden type its stand-in.

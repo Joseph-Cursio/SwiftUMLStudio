@@ -150,6 +150,20 @@ do not.
 
 ### Fixed — Bridge
 
+- **Without `--package`, a class diagram finds the type of a name written
+  through its module.** `class Sub: ModA.Foo` drew an edge to a new, empty
+  `ModA.Foo` in the text formats and none in SVG, and `extension ModA.Foo` was
+  drawn as an extension of a type outside the diagram, since no file had a
+  module. Where such a name means nothing else, the folder right after
+  `Sources` in a package now stands in for the module: `ModA.Foo` is the `Foo`
+  in `Sources/ModA`, when the file imports ModA or is in it and can see that
+  `Foo`. The edge ends on `Foo`, and so does that of a typealias the file's own
+  target declares for it. OpenAPIKit gains 54 edges this way, such as those of
+  its `OpenAPIKit30.OpenAPI` extensions. Only a folder with a `Package.swift`
+  beside its `Sources` counts, so an Xcode project's groups are not taken for
+  modules. It is read only where no type was found, so no other edge moves. A
+  target whose folder has another name still needs `--package`, and so does
+  merging `extension ModA.Foo` into `Foo` with `--merge-extensions`.
 - **Without `--package`, a class diagram no longer joins source code to a
   test's type** (#302). A type from a package that wasn't read ended its edges
   on a test's type of the same name: `extension ASN1ObjectIdentifier` in

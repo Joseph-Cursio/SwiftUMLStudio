@@ -20,6 +20,10 @@ extension LayoutGraphBuilder {
         /// (`TypeLookup.extendedType(named:from:isSugared:depth:)`); the extension itself when the
         /// diagram draws no such type.
         case extended(ObjectIdentifier, name: String, scope: Scope, isSugared: Bool)
+        /// Where the extension's own edge ends: as `extended`, or on a type that only its target's
+        /// folder tells (`TypeLookup.typeInFolder(named:from:)`). The types nested in such an
+        /// extension hang off its box, which `mergeExtensions` keeps.
+        case extensionEdge(ObjectIdentifier, name: String, scope: Scope, isSugared: Bool)
     }
 
     /// The type an extension extends, as the extension writes it: what
@@ -98,6 +102,9 @@ extension LayoutGraphBuilder {
         private(set) var modules = ModuleQualifiers()
         /// The test folders of files of no known module, whose types source code never means (#302).
         var testFolders = TestFolders()
+        /// The modules that files of no known module seem to be in, for a name the lookup finds no
+        /// type for (`typeInFolder(named:from:)`).
+        let moduleFolders = ModuleFolders()
         /// The nested types the items do not list, as while nested types are hidden, and their
         /// typealiases, by full name (`unlistedMembers(of:named:)`). Never what a name means:
         /// only whether an extension is of a project type goes by them.

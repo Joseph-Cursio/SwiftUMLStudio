@@ -147,10 +147,11 @@ enum LayoutGraphBuilder {
         }
         // An extension's box points at the type it extends, as the text formats' `ext` edge does
         // (#75): the type its name means where it is written, the box `--merge-extensions` merges
-        // it into. `dependency.exclude` matching the name as the extension writes it hides the edge.
+        // it into, or a type only its target's folder tells. `dependency.exclude` matching the name
+        // as the extension writes it hides the edge.
         if kind == .extension, let name = item.fullName,
            item.isExcluded(byPatterns: relationships.dependency?.exclude) == false {
-            let target = EdgeEnd.extended(
+            let target = EdgeEnd.extensionEdge(
                 ObjectIdentifier(item), name: name, scope: Scope(of: item), isSugared: item.isSugared
             )
             edges.append(PendingEdge(source: .node(nodeId), target: target, style: .dependency, role: .extendedType))
