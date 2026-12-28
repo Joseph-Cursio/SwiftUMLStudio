@@ -21,6 +21,8 @@ final class CallGraphExtractor: TypeStackVisitor {
     private var edges: [CallEdge] = []
     private var methods: Set<String> = []
     private var bodies: [CallBody] = []
+    /// The names of types read so far.
+    private var typeNames = ProjectTypeNames()
     private var methodStack: [String] = []
     /// The `CallBody.identifier` of each function `methodStack` names.
     private var bodyStack: [String] = []
@@ -55,12 +57,8 @@ final class CallGraphExtractor: TypeStackVisitor {
                 file: file, offset: offset, type: typeName, path: typeStack.joined(separator: "."),
                 wholePath: spellOut(typeStack.joined(separator: ".")),
                 depth: typeStack.count, method: methodName,
-                parameters: node.signature.parameterClause.parameters.map {
-                    CallParameter(
-                        label: $0.firstName.canonicalName, hasDefault: $0.defaultValue != nil,
-                        isVariadic: $0.ellipsis != nil
-                    )
-                },
+                parameters: node.signature.parameterClause.parameters.map { CallParameter($0) },
+                isStatic: node.modifiers.isStatic,
                 isAsync: node.signature.effectSpecifiers?.asyncSpecifier?.tokenKind == .keyword(.async),
                 isNameable: isNameable,
                 localType: localTypeIdentifier(around: node)
@@ -79,6 +77,26 @@ final class CallGraphExtractor: TypeStackVisitor {
     private func localTypeIdentifier(around node: some SyntaxProtocol) -> String? {
         guard let type = node.enclosingTypeDeclaration, type.isInsideBody else { return nil }
         return CallBody.identifier(file: file, offset: type.positionAfterSkippingLeadingTrivia.utf8Offset)
+    }
+
+    override func visit(_ node: TypeAliasDeclSyntax) -> SyntaxVisitorContinueKind {
+        typeNames.typealiases.append((node.name.canonicalName, CallParameterType(node.initializer.value)))
+        return .visitChildren
+    }
+
+    override func visit(_ node: GenericParameterSyntax) -> SyntaxVisitorContinueKind {
+        typeNames.placeholders.insert(node.name.canonicalName)
+        return .visitChildren
+    }
+
+    override func visit(_ node: AssociatedTypeDeclSyntax) -> SyntaxVisitorContinueKind {
+        typeNames.placeholders.insert(node.name.canonicalName)
+        return .visitChildren
+    }
+
+    override func visit(_: MemberBlockSyntax) -> SyntaxVisitorContinueKind {
+        if let name = typeStack.last?.split(separator: ".").last { typeNames.types.insert(String(name)) }
+        return .visitChildren
     }
 
     // MARK: - Not calls
@@ -147,9 +165,7 @@ final class CallGraphExtractor: TypeStackVisitor {
         edge.callerBody = bodyStack.last
         edge.callerPath = typeStack.joined(separator: ".")
         edge.isAsyncIfDeclared = !onlyAwaitedCalls.contains(node.id) && isCovered(node)
-        if node.trailingClosure == nil, node.additionalTrailingClosures.isEmpty {
-            edge.argumentLabels = node.arguments.map { $0.label?.canonicalName ?? "_" }
-        }
+        edge.overload = CalledOverload(of: node)
         if !edge.isUnresolved {
             edge.isToSelf = edge.calleeType == callerType && isSelfCall(node.calledExpression)
             edge.isImplicitMember = node.firstToken(viewMode: .sourceAccurate)?.tokenKind == .period
@@ -290,6 +306,8 @@ final class CallGraphExtractor: TypeStackVisitor {
         /// Every function with a body in a type, in the order it is written, which calls are
         /// filed under.
         let bodies: [CallBody]
+        /// The names of the types in the file.
+        let typeNames: ProjectTypeNames
     }
 
     /// Parse `source` and extract all call edges and method definitions. With the project's
@@ -307,94 +325,9 @@ final class CallGraphExtractor: TypeStackVisitor {
             extractor.spellOut = { aliases.spelledOut($0, in: file, imports: imports) }
             extractor.walk(sourceFile)
             return ExtractionResult(
-                edges: extractor.edges, methods: Array(extractor.methods).sorted(), bodies: extractor.bodies
+                edges: extractor.edges, methods: Array(extractor.methods).sorted(), bodies: extractor.bodies,
+                typeNames: extractor.typeNames
             )
-        }
-    }
-
-    /// The one body an entry typed as `name.method`, where `name` can come to any of `types`
-    /// (`TypeAliasResolver.entryTypes(of:)`), is drawn from, and `nil` when none is. Sequence and
-    /// activity diagrams both start from it, so they draw the same code (#235). A body counts
-    /// however little it does: a `run` with no calls is still that type's. Only a member that can
-    /// be named from outside a body counts, so not a function local to a body, nor a member of a
-    /// type local to one. Each of `types` in turn: a top-level type's body or an extension filed
-    /// under that spelling, so `extension OB.IB` is `OB.IB` whichever file is read first, then a
-    /// nested type whose whole spelling it is, so `OB.IB.run` is the `run` of an `IB` declared
-    /// inside `OB`. Failing every type, a nested type of the innermost name `name` was typed as,
-    /// which is how the entry list offers it: `IB` from a typealias is the top-level `IB`, not
-    /// `OC.IB` (#234). Where several bodies are met, as overloads, or as same-named nested types,
-    /// the first is drawn, in the order the files were read and the code is written in each.
-    static func entryBody(
-        named name: String, among types: [String], method: String, in bodies: [CallBody]
-    ) -> CallBody? {
-        let named = bodies.filter { $0.isNameable && $0.method == method }
-        for type in types {
-            if let body = named.first(where: { $0.depth == 1 && $0.path == type }) { return body }
-            if let body = named.first(where: { $0.depth > 1 && $0.path == type }) { return body }
-        }
-        return named.first { $0.depth > 1 && ($0.type == name || $0.path == name) }
-    }
-
-    /// Collect every `Type.method` entry point defined across the given source paths.
-    static func entryPoints(for paths: [String]) -> [String] {
-        let sources = readSources(for: paths)
-        let aliases = TypeAliasResolver(sources: sources)
-        var allMethods = Set<String>()
-        for source in sources {
-            allMethods.formUnion(extract(from: source.contents, file: source.file, aliases: aliases).methods)
-        }
-        return allMethods.sorted()
-    }
-
-    /// Every readable Swift file under `paths`, in `FileCollector` order, with its contents.
-    static func readSources(for paths: [String]) -> [(file: URL, contents: String)] {
-        FileCollector().getFiles(for: paths).compactMap { file in
-            (try? String(contentsOf: file, encoding: .utf8)).map { (file, $0) }
-        }
-    }
-
-    /// An entry point as it was typed in, such as the halves of the CLI's `--entry`, named as
-    /// `entryPoints(for:)` lists it: each name, and each component of a dotted type, as Swift
-    /// reads it. So `` `Plain`.helper `` is `Plain.helper`, which it calls (#123), and
-    /// `Keyed.default` is `` Keyed.`default` ``, as a call written `self.default()` names it (#130).
-    static func listedEntryPoint(type: String, method: String) -> (type: String, method: String) {
-        (type.canonicalDottedName, method.canonicalMemberIdentifier)
-    }
-}
-
-private extension ExprSyntax {
-    /// Whether this is `self` or `Self`. Told from the token, so a comment beside it does not count
-    /// and `` `self` `` is `self` as well, though `canonicalName` keeps its backticks.
-    var isSelf: Bool {
-        let name = self.as(DeclReferenceExprSyntax.self)?.baseName.expressionName
-        return name == "self" || name == "Self"
-    }
-
-    /// What `Foo()`, `Foo.init()` and `self()` make a value from: `Foo` and `self`. `nil` for a
-    /// call of any other member, whose result can be of any type.
-    var instantiatedType: ExprSyntax? {
-        guard let called = self.as(FunctionCallExprSyntax.self)?.calledExpression else { return nil }
-        if let member = called.as(MemberAccessExprSyntax.self), member.namesInitializer { return member.base }
-        return called.isSelf || called.typeReferenceName != nil ? called : nil
-    }
-
-    /// `Self.shared` for a path of names from `Self`, without the spaces and comments in it.
-    var pathFromSelf: String? {
-        if let reference = self.as(DeclReferenceExprSyntax.self) {
-            return reference.baseName.expressionName == "Self" ? "Self" : nil
-        }
-        guard let member = self.as(MemberAccessExprSyntax.self),
-              let path = member.base?.pathFromSelf else { return nil }
-        return path + "." + member.declName.baseName.canonicalName
-    }
-
-    /// Whether this is only names with dots between them, as `Store.shared` and `Box<Int>.shared` are.
-    var isMemberPath: Bool {
-        switch self.as(ExprSyntaxEnum.self) {
-        case .declReferenceExpr: true
-        case .genericSpecializationExpr(let specialized): specialized.expression.isMemberPath
-        case .memberAccessExpr(let member): member.base?.isMemberPath == true
-        default: false
         }
     }
 }

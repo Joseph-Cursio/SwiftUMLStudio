@@ -208,6 +208,14 @@ do not.
   an extension written through a typealias of `Shop`. A bare call or one to
   `self` no longer reaches the methods of other types called `Order` as well,
   if its own type has the method.
+- **Sequence diagrams follow a call with a trailing closure only into the
+  overloads it can call** (#304). `load { }` reached every `load` of the type,
+  also `load(_ count: Int)`, and now only those with a parameter that can take
+  the closure. A type declared in the sources, or a common one such as `Int`,
+  can't. One that isn't known, such as a framework's, may be a function's, so
+  that overload is followed as well. A call that no overload fits, as when the
+  method is a superclass's, was followed into every overload too, and now into
+  none. An argument label is the same with and without backticks.
 - **A state diagram starts at the case its property is declared with**
   (#319). With `var phase: Phase = .running` the start marker still pointed
   at the enum's first case. It does so now only if no case can be read
@@ -564,8 +572,7 @@ do not.
   that type's members; and nothing else reaches a local function or type.
   A call reaches only the overloads its argument labels fit, with a
   defaulted parameter left out or a variadic one, so `load()` no longer
-  draws the calls of `load(_:)`; a call with a trailing closure, or whose
-  labels fit none, still reaches each. Still merged below the entry: a call
+  draws the calls of `load(_:)`. Still merged below the entry: a call
   that names a type, as `Order.log()`, or a bare one to a method that its own
   type doesn't declare, when same-named nested types share the name, which
   Swift tells apart by where the call is written. The activity diagram now
