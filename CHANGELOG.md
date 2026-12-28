@@ -181,6 +181,23 @@ do not.
   such a function gives high confidence. A `switch` over a parameter with the
   property's name no longer counts as one over the property, unless the
   parameter is `inout`.
+- **State diagrams read assignments outside a `func`** (#308), such as in the
+  closure of a button in a SwiftUI `body`, in a `didSet` or in a setter. A view
+  that set its `@State` property only there was no candidate, and one that also
+  set it in a function lost those transitions without a note. Their trigger is
+  the name of the property that has the code, as `body`, or `init`, `deinit` or
+  `subscript`. An assignment directly in an initializer still makes none, as it
+  sets the first state. Outside a function, a local variable with the
+  property's name counts only if it is handed on, as in `self.phase = phase`.
+  More enums are candidates now, mostly with low confidence, such as the
+  selected tab of a view. A machine can also get a note that it didn't have,
+  and a state that `body` may leave is no longer final. Its confidence can drop
+  to low, if the new assignments are to the property that stores a computed one
+  or in another file that declares the same type.
+  `StateTransition.isTriggerCalled` is new, and says whether the trigger is
+  shown with `()` after it. A local variable of a function inside an
+  initializer or accessor no longer makes a candidate for a type that has no
+  such property.
 - **State machines are found across files** (#320). The enum, the property and
   the functions that assign it had to be in one file, so an enum in
   `Phase.swift` or an extension in `Job+Start.swift` gave no candidate, or one
