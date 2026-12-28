@@ -160,6 +160,15 @@ do not.
   `TooLong`. A class diagram of a whole library is usually over the limit,
   so a script that runs `classdiagram` with the default output may now fail;
   `--format svg` draws it locally.
+- **State diagrams read `self?.phase = .running` and cases that a condition
+  chooses** (#309). A type that assigned its property only through a weak
+  `self`, or as `phase = isReady ? .running : .idle`, was no candidate, and
+  others lost those transitions without a note. Each case that a conditional,
+  `if` or `switch` expression can give is now a transition. In
+  `phase = switch phase { … }` it starts from the case that it is given in, so
+  such a function gives high confidence. A `switch` over a parameter with the
+  property's name no longer counts as one over the property, unless the
+  parameter is `inout`.
 - **State machines are found across files** (#320). The enum, the property and
   the functions that assign it had to be in one file, so an enum in
   `Phase.swift` or an extension in `Job+Start.swift` gave no candidate, or one

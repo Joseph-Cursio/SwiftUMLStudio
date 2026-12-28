@@ -22,13 +22,19 @@ struct StateMachineAssignments {
     /// The type's name with the types around it, but not the bodies around it, which have no name.
     private var hostFullName: String { host.filter { !$0.hasPrefix("{") }.joined(separator: ".") }
 
+    /// The cases that the property can be in before `assignment`. `.none` in a `switch self?.phase` isn't one,
+    /// but says that `self` is gone.
+    private func sources(of assignment: Assignment) -> [PropertyState] {
+        assignment.sources.filter { cases.contains($0.caseName) }
+    }
+
     /// The state machine that the assignments make.
     ///
     /// Each is a transition from the state that a `switch` shows the property is in just before. If only some
     /// have one, a note names the others. If none has, all are from an unknown state and the confidence is low.
     var candidate: StateMachineCandidate {
         let known: [StateTransition] = assignments.flatMap { assignment in
-            assignment.sources.map { source in
+            sources(of: assignment).map { source in
                 StateTransition(
                     from: source.caseName, toState: assignment.toState,
                     trigger: assignment.trigger, guardText: source.guardText
@@ -37,7 +43,7 @@ struct StateMachineAssignments {
         }
         // The same assignment in both branches of an `if`, or in each clause of an `#if`, is one
         // transition (#135).
-        let unknown = assignments.filter(\.sources.isEmpty)
+        let unknown = assignments.filter { sources(of: $0).isEmpty }
             .map { StateTransition(from: "*", toState: $0.toState, trigger: $0.trigger) }
         let confidence: DetectionConfidence
         var notes: [String] = []

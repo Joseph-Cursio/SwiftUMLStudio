@@ -43,6 +43,14 @@ final class StateMachineExtractor: PropertyStatesVisitor {
 
     private var funcStack: [String] = []
 
+    /// The states at each value of the assignments being walked. In `phase = switch phase { … }`, each
+    /// value has the state of its `case`.
+    private var statesAtValues: [SyntaxIdentifier: PropertyStates] = [:]
+    /// The same, as the code after the assignment finds them if the value leaves the property as it is.
+    private var statesAfterValues: [SyntaxIdentifier: PropertyStates] = [:]
+    /// The values of the assignments being walked, with the number of switches around the assignment.
+    private var assignedValues: [SyntaxIdentifier: Int] = [:]
+
     /// The local variables of each member that assigns to a bare name.
     private var localVariables: [SyntaxIdentifier: LocalVariables] = [:]
 
@@ -66,6 +74,14 @@ final class StateMachineExtractor: PropertyStatesVisitor {
         return locals.isUnrelated(reference)
     }
 
+    /// Whether `value` is `property`, as it is after `target =`. In `self.phase = phase`, the value can be a
+    /// parameter or a variable instead.
+    private func isProperty(_ value: ExprSyntax, _ property: String, assignedTo target: ExprSyntax) -> Bool {
+        guard value.ownPropertyName == property else { return false }
+        return value.as(DeclReferenceExprSyntax.self).flatMap(localDeclarations.declaration)
+            == target.as(DeclReferenceExprSyntax.self).flatMap(localDeclarations.declaration)
+    }
+
     // MARK: - Function declarations
 
     override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind {
@@ -79,6 +95,22 @@ final class StateMachineExtractor: PropertyStatesVisitor {
 
     // MARK: - Assignment detection
 
+    private func rememberStates(at value: SyntaxIdentifier) {
+        guard let count = assignedValues[value] else { return }
+        statesAtValues[value] = states
+        statesAfterValues[value] = statesLeavingSwitches(downTo: count)
+    }
+
+    override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
+        rememberStates(at: node.id)
+        return .visitChildren
+    }
+
+    override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
+        rememberStates(at: node.id)
+        return .visitChildren
+    }
+
     override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
         guard let host = declarations.types.path(around: node), let funcName = funcStack.last else {
             return .visitChildren
@@ -86,52 +118,67 @@ final class StateMachineExtractor: PropertyStatesVisitor {
         let elements = Array(node.elements)
         guard elements.count >= 3 else { return .visitChildren }
 
+        let assignments = elements.indices.filter { elements[$0].is(AssignmentExprSyntax.self) }
+            .filter { $0 > 0 && $0 + 1 < elements.count }
+            .map { (target: elements[$0 - 1].assignmentTarget, values: elements[($0 + 1)...].assignedValues) }
+        for value in assignments.flatMap(\.values).compactMap(\.self) { assignedValues[value.id] = switchCount }
+
         // An assignment is made after its right side has run, and not if that throws.
         for element in elements { walk(element) }
-        for index in 1..<(elements.count - 1) {
-            guard elements[index].is(AssignmentExprSyntax.self) else { continue }
-            let lhs = elements[index - 1]
-            let rhs = elements[index + 1]
-            let target = lhs.assignmentTarget
+        for (target, values) in assignments {
             guard let propertyName = target.ownPropertyName else { continue }
-            guard let property = declarations.property(propertyName, seenFrom: node) else {
-                leaveOpen(propertyName, in: host, assigned: elements[(index + 1)...], as: nil)
-                continue
-            }
-            guard !isUnrelatedLocal(target) else { continue }
-            leaveOpen(propertyName, in: host, assigned: elements[(index + 1)...], as: property)
-            let sources = states.sources(of: propertyName)
-            // In `phase = .done == last ? .idle : .running`, the case is only part of the value.
-            let isWholeValue = index + 2 == elements.count
-            let rhsCase = isWholeValue ? enumCase(from: rhs, for: propertyName) : nil
-            if let rhsCase {
-                observedTransitions.append(ObservedTransition(
-                    host: host,
-                    property: property,
-                    identifier: rhs.id,
-                    assignment: StateMachineAssignments.Assignment(
-                        toState: rhsCase, trigger: funcName, sources: sources ?? []
-                    )
-                ))
-            }
-            // Only a switch over the property makes its state known. Without one, or in `default:`,
-            // the assignments after this one stay without a source, as this one is.
-            if sources != nil {
-                states[propertyName] = [rhsCase.map { PropertyState(caseName: $0) } ?? .unreadable]
-            }
+            let property = declarations.property(propertyName, seenFrom: node)
+            if property != nil, isUnrelatedLocal(target) { continue }
+            leaveOpen(propertyName, in: host, assigned: values, as: property)
+            if let property { assign(values, to: property, as: target, in: host, by: funcName) }
         }
         return .skipChildren
     }
 
-    /// Remembers a property if its enum isn't certain, another file may tell it and `value` looks like a case.
+    /// Records a transition for each of `values` that is a case.
+    private func assign(
+        _ values: [ExprSyntax?],
+        to property: StateMachinePropertyInfo,
+        as target: ExprSyntax,
+        in host: DeclaredTypes.Path,
+        by trigger: String
+    ) {
+        var assigned: [PropertyState] = []
+        for value in values {
+            let before = value.flatMap { statesAtValues[$0.id] } ?? states
+            if let value, isProperty(value, property.name, assignedTo: target) {
+                // `phase = isReady ? .running : phase` can leave it as it is.
+                assigned += (statesAfterValues[value.id] ?? states)[property.name] ?? []
+                continue
+            }
+            guard let value, let name = enumCase(from: value, for: property.name) else {
+                assigned.append(.unreadable)
+                continue
+            }
+            assigned.append(PropertyState(caseName: name))
+            observedTransitions.append(ObservedTransition(
+                host: host,
+                property: property,
+                identifier: value.id,
+                assignment: StateMachineAssignments.Assignment(
+                    toState: name, trigger: trigger, sources: before.sources(of: property.name) ?? []
+                )
+            ))
+        }
+        // Only a switch over the property makes its state known. Without one, or in `default:`,
+        // the assignments after this one stay without a source, as this one is.
+        if states[property.name] != nil { states[property.name] = assigned }
+    }
+
+    /// Remembers a property if its enum isn't certain, another file may tell it and one of `values` looks like a case.
     /// `known` is what this file tells of it.
     private func leaveOpen(
         _ property: String,
         in host: DeclaredTypes.Path,
-        assigned value: ArraySlice<ExprSyntax>,
+        assigned values: [ExprSyntax?],
         as known: StateMachinePropertyInfo?
     ) {
-        guard known?.isCertain != true, value.count == 1, value.first?.is(MemberAccessExprSyntax.self) == true,
+        guard known?.isCertain != true, values.contains(where: { $0?.is(MemberAccessExprSyntax.self) == true }),
               declarations.isOpen(property, in: host) else { return }
         let open = StateMachineOpenProperty(host: host, name: property, isGuessed: known != nil)
         if !openProperties.contains(open) { openProperties.append(open) }
