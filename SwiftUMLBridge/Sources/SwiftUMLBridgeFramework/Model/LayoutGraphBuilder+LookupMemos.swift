@@ -182,7 +182,8 @@ extension LayoutGraphBuilder {
 
     /// A name `TypeLookup.typeWithSureKind` looks up for a writer whose own file does not bear on
     /// it (`TypeLookup.ownFileBears(on:_:)`): its candidates then depend on the writer's module, its
-    /// imports, and the type a dotted name starts at there, alone (`SharedLookup`).
+    /// imports, the type a dotted name starts at there, and with no module the `Sources` it is in,
+    /// alone (`SharedLookup`).
     struct SharedLookupKey: Hashable {
         let name: String
         let root: NameRoot
@@ -190,6 +191,8 @@ extension LayoutGraphBuilder {
         let start: NameStart?
         let module: String?
         let imports: Set<String>?
+        /// Which test types the writer does not see goes by it (`TestFolders.writersFolder(_:)`).
+        let sourceFolder: Int?
         let depth: Int
     }
 

@@ -25,9 +25,10 @@ extension LayoutGraphBuilder.TypeLookup {
     /// other kind costs a check. A directory is a guess at a module, so being nearest by one is
     /// not being the writer's own. `kinds` keeps each typealias's kind once worked out, and the
     /// candidates and answer for a writer whose own file does not bear on them
-    /// (`ownFileBears(on:_:)`), which then depend on its module, its imports and the type a dotted
-    /// name starts at (`QualifiedName.start`) alone, the answer with no module on its directory too
-    /// (`SharedLookup`): without them, a name many same-named aliases share looked each alias's
+    /// (`ownFileBears(on:_:)`), which then depend on its module, its imports, the type a dotted name
+    /// starts at (`QualifiedName.start`) and, with no module, the `Sources` it is in alone, the
+    /// answer with no module on its directory too (`SharedLookup`): without them, a name many
+    /// same-named aliases share looked each alias's
     /// target up for every edge, and every alias of a chain the next one's.
     func typeWithSureKind(
         _ written: LayoutGraphBuilder.QualifiedName,
@@ -84,7 +85,8 @@ extension LayoutGraphBuilder.TypeLookup {
         }
         let key = LayoutGraphBuilder.SharedLookupKey(
             name: name.name, root: name.root, isRecorded: name.isRecorded, start: name.start,
-            module: scope.module, imports: scope.imports, depth: depth
+            module: scope.module, imports: scope.imports, sourceFolder: testFolders.writersFolder(scope),
+            depth: depth
         )
         let shared = kinds.shared[key]
             ?? LayoutGraphBuilder.SharedLookup(found: candidates(name, from: scope, depth: depth))

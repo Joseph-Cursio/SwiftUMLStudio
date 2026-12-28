@@ -96,6 +96,8 @@ extension LayoutGraphBuilder {
         private(set) var superclasses = EnclosingTypes()
         /// A qualifier must name one of these modules to be read as a module (#124).
         private(set) var modules = ModuleQualifiers()
+        /// The test folders of files of no known module, whose types source code never means (#302).
+        var testFolders = TestFolders()
         /// The nested types the items do not list, as while nested types are hidden, and their
         /// typealiases, by full name (`unlistedMembers(of:named:)`). Never what a name means:
         /// only whether an extension is of a project type goes by them.
