@@ -32,6 +32,52 @@ struct PlantTextPreviewTests {
         #expect(PlantTextPreview.content(for: ERScript.empty, isGranted: isGranted) == .nothing)
     }
 
+    private let tooBig = PlantUMLConsentTestSupport.tooBigScript()
+
+    @Test("a diagram too big for an address is neither asked about nor loaded", arguments: [false, true])
+    func tooBigNeverLoads(isGranted: Bool) {
+        #expect(PlantTextPreview.content(for: tooBig, isGranted: isGranted) == .tooBig)
+    }
+
+    @Test("the card for one switches to SVG, and leaves consent as it was")
+    func tooBigSwitchesToSVG() throws {
+        let consent = PlantUMLConsentTestSupport.makeConsent()
+        var switched = false
+        // Without `onUseMermaid`, the trailing closure would be taken for it.
+        let view = PlantTextPreview(
+            script: tooBig, requestedFormat: .plantuml, consent: consent, onUseMermaid: nil
+        ) { switched = true }
+
+        try view.inspect().find(PlantTextTooBigCard.self).find(button: "Use SVG Instead").tap()
+
+        #expect(switched)
+        #expect(consent.decision == .undecided)
+    }
+
+    @Test("without SVG, the card for one offers Mermaid, and leaves consent as it was")
+    func tooBigSwitchesToMermaid() throws {
+        let consent = PlantUMLConsentTestSupport.makeConsent()
+        var switched = false
+        let view = PlantTextPreview(script: tooBig, requestedFormat: .plantuml, consent: consent) { switched = true }
+
+        try view.inspect().find(PlantTextTooBigCard.self).find(button: "Use Mermaid Instead").tap()
+
+        #expect(switched)
+        #expect(consent.decision == .undecided)
+    }
+
+    @Test("only state and ER diagrams have no SVG to switch to")
+    func kindsWithSVG() {
+        #expect(DiagramMode.allCases.filter { !$0.hasSVG } == [.stateMachine, .erDiagram])
+    }
+
+    @Test("the card for one offers no switch when the diagram can't be drawn again")
+    func tooBigWithoutSwitch() throws {
+        let view = PlantTextPreview(script: tooBig, consent: PlantUMLConsentTestSupport.makeConsent())
+        let card = try view.inspect().find(PlantTextTooBigCard.self)
+        #expect(throws: (any Error).self) { try card.find(ViewType.Button.self) }
+    }
+
     @Test("only PlantUML goes to planttext.com", arguments: [DiagramFormat.mermaid, .nomnoml, .svg])
     func otherFormatsNeverLoad(format: DiagramFormat) {
         let script = SimpleDiagramScript(text: "graph TD\nA --> B", format: format)

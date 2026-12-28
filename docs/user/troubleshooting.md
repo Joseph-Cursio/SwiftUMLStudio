@@ -199,6 +199,16 @@ The paths or the package you passed, filtered by the config's `files.include` / 
 
 Before this was an error, the same run printed a diagram of every Swift file under the working directory — the files the filters had just ruled out.
 
+### `The diagram is too big for planttext.com`
+
+A PlantUML diagram goes to planttext.com inside the web address, and one longer than 8,000 characters isn't opened. Nothing was sent. Any of these gets you the diagram:
+
+- `--format svg` draws it on your Mac, at any size. `state` and `er` have no SVG; use `--format mermaid` there, which opens at mermaid.live.
+- `--output consoleOnly > diagram.puml` saves the PlantUML, for a local PlantUML install.
+- Fewer files, or the settings under [Diagram is too busy](#diagram-is-too-busy), make the diagram smaller.
+
+Up to v1.2.0 the browser opened an address of any length.
+
 ---
 
 ## Diagram Quality
@@ -318,7 +328,7 @@ Expected on first use, and again after a decline or after turning the Settings t
 
 The preview pipeline differs by format:
 
-- **PlantUML** — rendered by planttext.com via WebView. This is the only format that needs the network: with no connection the preview stays blank while the Markup tab still shows the source. (Before you allow the upload, the preview shows the consent card rather than a blank pane.)
+- **PlantUML** — rendered by planttext.com via WebView. This is the only format that needs the network: with no connection the preview stays blank while the Markup tab still shows the source. (Before you allow the upload, the preview shows the consent card rather than a blank pane. A diagram too big for a web address shows **Too Big for planttext.com**, and nothing is sent: use **Use SVG Instead**, or choose fewer files.)
 - **Mermaid, Nomnoml** — rendered via WebView from JavaScript bundled into the app. These work offline; there is no CDN fallback, so a blank preview here means a WebKit asset failure (rare) rather than a network problem. Check the in-app log for a missing `mermaid.min.js`, `nomnoml.js`, or `graphre.js`.
 - **Native SVG / Canvas** (class / sequence / activity / dependency / state / component) — rendered locally. A blank preview here means the layout pass found no nodes, which usually indicates an upstream extraction failure rather than a render bug.
 

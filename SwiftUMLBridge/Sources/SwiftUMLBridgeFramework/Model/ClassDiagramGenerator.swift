@@ -16,11 +16,7 @@ public struct ClassDiagramGenerator: ClassDiagramGenerating, Sendable {
         presentedBy presenter: DiagramPresenting = BrowserPresenter(),
         sdkPath: String? = nil
     ) async {
-        let startDate = ContinuousClock.now
-        let files = fileCollector.getFiles(for: paths)
-        let script = generateScript(for: files, with: configuration, sdkPath: sdkPath)
-        logProcessingDuration(started: startDate)
-        await presenter.present(script: script)
+        await presenter.present(script: generateScript(for: paths, with: configuration, sdkPath: sdkPath))
     }
 
     /// Generate diagram from Swift source string
@@ -63,8 +59,11 @@ public struct ClassDiagramGenerator: ClassDiagramGenerating, Sendable {
         with configuration: Configuration = .default,
         sdkPath: String? = nil
     ) -> DiagramScript {
+        let startDate = ContinuousClock.now
         let files = fileCollector.getFiles(for: paths)
-        return generateScript(for: files, with: configuration, sdkPath: sdkPath)
+        let script = generateScript(for: files, with: configuration, sdkPath: sdkPath)
+        logProcessingDuration(started: startDate)
+        return script
     }
 
     /// Generate a module-aware diagram from a parsed SPM package description.
@@ -106,6 +105,6 @@ public struct ClassDiagramGenerator: ClassDiagramGenerating, Sendable {
     /// number that never happened, including a negative one.
     func logProcessingDuration(started processingStart: ContinuousClock.Instant) {
         let elapsed = (ContinuousClock.now - processingStart).seconds
-        BridgeLogger.shared.info("Class diagram generated in \(elapsed) seconds and will be presented now")
+        BridgeLogger.shared.info("Class diagram generated in \(elapsed) seconds")
     }
 }

@@ -84,6 +84,7 @@ See <doc:GeneratingDiagrams> to get started.
 - ``BrowserPresenter``
 - ``ConsolePresenter``
 - ``BrowserPresentationFormat``
+- ``PlantTextURL``
 
 ### Class & Type Model
 

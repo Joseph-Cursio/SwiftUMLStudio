@@ -973,6 +973,8 @@ format: mermaid
 
 The default mode. For PlantUML, the markup is encoded and opened at [planttext.com](https://www.planttext.com). For Mermaid, the script is base64-encoded and opened at [mermaid.live](https://mermaid.live). Both editors let you view and export the diagram. Nomnoml opens at [nomnoml.com](https://nomnoml.com). SVG is written to `diagram.svg` in the temporary directory, replacing any earlier one, and opened with your default app for `.svg` files.
 
+A PlantUML diagram too big for a web address isn't opened: the command says so and exits with status 1. A class diagram of a whole library is usually that big. Use `--format svg`, which is drawn on your Mac, or draw fewer files. See [Reference → Diagrams too big for planttext.com](reference.md#diagrams-too-big-for-planttextcom).
+
 ### Browser (image only)
 
 `--output browserImageOnly` opens a direct PNG render from planttext.com for PlantUML diagrams. For every other format, this behaves identically to `browser`.

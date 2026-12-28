@@ -72,7 +72,7 @@ extension SwiftUMLBridgeCLI {
                 )
             }
 
-            await common.output.present(script)
+            try await common.output.present(script)
         }
     }
 }

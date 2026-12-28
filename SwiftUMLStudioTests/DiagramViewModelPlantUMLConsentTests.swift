@@ -58,4 +58,19 @@ struct DiagramViewModelPlantUMLConsentTests {
         #expect(viewModel.restoredScript == nil)
         #expect(viewModel.isGenerating)
     }
+
+    @Test("switching to SVG regenerates even when the picker already reads SVG")
+    func switchToSVGRegenerates() {
+        let viewModel = makeViewModel()
+        viewModel.selectedPaths = ["/tmp/Foo.swift"]
+        viewModel.diagramFormat = .svg
+        viewModel.restoredScript = SimpleDiagramScript(text: "@startuml\nclass Foo\n@enduml", format: .plantuml)
+        defer { viewModel.currentTask?.cancel() }
+
+        viewModel.switchToSVG()
+
+        #expect(viewModel.diagramFormat == .svg)
+        #expect(viewModel.restoredScript == nil)
+        #expect(viewModel.isGenerating)
+    }
 }

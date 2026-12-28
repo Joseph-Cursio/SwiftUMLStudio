@@ -150,6 +150,16 @@ do not.
 
 ### Fixed — Bridge
 
+- **A PlantUML diagram too big for a web address no longer opens
+  planttext.com.** The address holds the whole diagram, and the CLI opened
+  one of any length: a class diagram of Vapor makes 31,000 characters. Past
+  8,000, the length that RFC 9110 recommends everything support, the command
+  now opens nothing, sends nothing, says what to use instead and exits with
+  status 1. `BrowserPresenter` logs an error and returns.
+  `PlantTextURL.url(for:as:)` is new: it makes the address, or throws
+  `TooLong`. A class diagram of a whole library is usually over the limit,
+  so a script that runs `classdiagram` with the default output may now fail;
+  `--format svg` draws it locally.
 - **State machines are found across files** (#320). The enum, the property and
   the functions that assign it had to be in one file, so an enum in
   `Phase.swift` or an extension in `Job+Start.swift` gave no candidate, or one
@@ -776,6 +786,10 @@ do not.
 
 ### Fixed — Studio
 
+- **The PlantUML preview sends planttext.com no diagram too big for a web
+  address.** Past 8,000 characters it says so in place of the preview, without
+  asking for consent, and offers **Use SVG Instead**. State and ER diagrams
+  have no SVG, so there it offers **Use Mermaid Instead**.
 - **A banner names each file nested too deep to read whole** (#307). **Part of
   a file is missing from this diagram** shows above the diagram, with the line
   and column where reading stopped. It shows as well when the state machines or

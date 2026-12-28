@@ -29,7 +29,7 @@ extension SwiftUMLBridgeCLI {
                 throw CLIError.erModelNotFound
             }
 
-            await common.output.present(script)
+            try await common.output.present(script)
         }
     }
 }

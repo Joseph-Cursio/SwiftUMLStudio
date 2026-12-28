@@ -13,6 +13,9 @@ enum CLIError: Error, CustomStringConvertible {
     /// could not read it.
     case packageNotRead(path: String, reason: String)
     case invalidConfiguration(path: String, reason: String)
+    /// planttext.com can't be asked for the diagram, as its address would have `length` characters.
+    /// `hasSVG` says whether `--format svg` draws this kind of diagram.
+    case diagramTooBig(length: Int, hasSVG: Bool)
 
     var description: String {
         switch self {
@@ -46,6 +49,12 @@ enum CLIError: Error, CustomStringConvertible {
 
         case let .invalidConfiguration(path, reason):
             return "--config \(path): \(reason)"
+
+        case let .diagramTooBig(length, hasSVG):
+            return "The diagram is too big for planttext.com: its address would have \(length) characters, "
+                + "and the limit is \(PlantTextURL.maximumLength). Nothing was opened or sent. "
+                + "Use --format \(hasSVG ? "svg to draw it on this Mac" : "mermaid to open it at mermaid.live"), "
+                + "or --output consoleOnly to print it."
         }
     }
 }
@@ -88,7 +97,7 @@ extension SwiftUMLBridgeCLI {
                 with: bridgeConfig
             )
 
-            await common.output.present(script)
+            try await common.output.present(script)
             EntryNotFoundReporter.report(entry: entry, found: script.foundEntry)
         }
     }
