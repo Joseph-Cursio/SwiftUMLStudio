@@ -24,11 +24,11 @@ struct CallsNotInCodeTests {
         ("Self.log()", ["Order.log"]),
         ("`Self`.log()", ["Order.log"]),
         ("Self /* the type */ .log()", ["Order.log"]),
-        ("Self().log()", ["Order.Self", "Order.log"]),
+        ("Self().log()", ["Order.init", "Order.log"]),
         ("Self.init().log()", ["Order.init", "Order.log"]),
         ("Self.Line.make()", ["Order.Line.make"]),
-        ("Self.shared.log()", ["Order.shared.log"]),
-        ("Self /* the type */ .shared.log()", ["Order.shared.log"]),
+        ("Self.shared.log()", ["Order.log"]),
+        ("Self /* the type */ .shared.log()", ["Order.log"]),
         ("Self.make().log()", ["Order.make", "?.log"]),
         ("SelfTest.log()", ["SelfTest.log"]),
     ])
@@ -79,9 +79,9 @@ struct CallsNotInCodeTests {
         ("Store.all[0].queue.save()", ["?.save"]),
         ("Store.shared?.save()", ["?.save"]),
         ("Store.shared!.save()", ["?.save"]),
-        ("Store().queue.save()", ["Order.Store", "?.save"]),
+        ("Store().queue.save()", ["Store.init", "?.save"]),
         ("Task.detached { }.cancel()", ["Task.detached", "?.cancel"]),
-        (".init().save()", ["Order.init", "?.save"]),
+        (".init().save()", ["?.init", "?.save"]),
     ])
     func value(statement: String, expected: [String]) {
         #expect(calls(in: statement) == expected)
@@ -89,14 +89,14 @@ struct CallsNotInCodeTests {
 
     @Test("a type, and what its initializer gives, still are", arguments: [
         ("Store.save()", ["Store.save"]),
-        ("Store().save()", ["Order.Store", "Store.save"]),
+        ("Store().save()", ["Store.init", "Store.save"]),
         ("Store.init().save()", ["Store.init", "Store.save"]),
         ("Store.Shelf.init().save()", ["Store.Shelf.init", "Store.Shelf.save"]),
         ("Box<Int>.init().save()", ["Box.init", "Box.save"]),
-        ("Task { }.cancel()", ["Order.Task", "Task.cancel"]),
-        ("[Int]().sorted()", ["?.[Int]", "Array.sorted"]),
-        ("Store.shared.save()", ["Store.shared.save"]),
-        ("Box<Int>.shared.save()", ["Box<Int>.shared.save"]),
+        ("Task { }.cancel()", ["Task.init", "Task.cancel"]),
+        ("[Int]().sorted()", ["Array.init", "Array.sorted"]),
+        ("Store.shared.save()", ["Store.save"]),
+        ("Box<Int>.shared.save()", ["Box.save"]),
     ])
     func type(statement: String, expected: [String]) {
         #expect(calls(in: statement) == expected)
@@ -127,9 +127,9 @@ struct CallsNotInCodeTests {
         ("limit()", ["Order.limit"]),
         ("limit(1)", ["Order.limit"]),
         ("0..<limit()", ["Order.limit"]),
-        (".init(rawValue: 1)", ["Order.init"]),
+        (".init(rawValue: 1)", ["?.init"]),
         ("State.init(rawValue: 1)", ["State.init"]),
-        ("State.Code(1)", ["State.Code"]),
+        ("State.Code(1)", ["State.Code.init"]),
         ("store.limit(1)", ["?.limit"]),
         (".failed(limit())", ["Order.limit"]),
         (".pair(.failed(limit()), let code)", ["Order.limit"]),
@@ -145,7 +145,7 @@ struct CallsNotInCodeTests {
             case .failed(let code) where isFatal(code): state = .failed(code)
             default: break
             }
-            """) == ["Order.load", "Order.isFatal", "Order.failed"])
+            """) == ["Order.load", "Order.isFatal", "?.failed"])
     }
 
     // MARK: - #if

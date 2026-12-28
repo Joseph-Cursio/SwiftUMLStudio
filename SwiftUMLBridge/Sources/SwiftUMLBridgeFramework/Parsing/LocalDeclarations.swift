@@ -39,6 +39,15 @@ final class LocalDeclarations {
         declarations(around: Syntax(node))?.hasGivenUp == true
     }
 
+    /// Whether the member has so many names that it isn't looked up if `reference` means a variable, though one
+    /// has its name.
+    func isUndecided(_ reference: DeclReferenceExprSyntax) -> Bool {
+        guard let name = reference.baseName.identifier, let around = declarations(around: Syntax(reference)) else {
+            return false
+        }
+        return around.hasGivenUp && around.declares(name)
+    }
+
     private func declaration(of name: Identifier, at node: Syntax) -> Syntax? {
         declarations(around: node)?.declaration(of: name, at: node)
     }

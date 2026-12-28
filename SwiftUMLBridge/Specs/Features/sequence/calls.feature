@@ -3,12 +3,13 @@
 
 Feature: A sequence diagram draws the calls that a method makes
   swiftumlbridge sequence --entry Type.method draws the calls in a method, then those in the methods that it calls, and
-  so on. The source isn't compiled, so which type a call goes to is told from how the call is written.
+  so on. The source isn't compiled, so which type a call goes to is told from how the call is written, and from what the
+  source declares.
 
   The tables list every call. "to" is the type that the call goes to, or ? if that can't be told. The diagram then has a
   note, "Unresolved", beside the type that makes the call, and no arrow.
 
-  Rule: A call goes to the type that it is written with
+  Rule: A call goes to the type that the source tells
 
     Scenario: A call to self, with or without its name, goes to the same type
       Given the Swift source:
@@ -56,7 +57,7 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to     | call   |
         | Order | Mailer | send() |
 
-    Scenario: A call to a value isn't resolved, even if the source says what its type is
+    Scenario: A call to a variable or an own property isn't resolved, even if the source says what its type is
       Given the Swift source:
         """swift
         struct Mailer { func send() {} }
@@ -124,35 +125,53 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to    | call  |
         | Order | Order | log() |
 
-    # The name could be that of a method, an initializer, a function outside any type or a closure. All are drawn as
-    # methods of the type that calls them.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @undecided
-    Scenario: A bare name is taken for a method of the same type
+    Scenario: A type's name calls its initializer
+      Given the Swift source:
+        """swift
+        struct Mailer { func send() {} }
+        struct Order {
+            func place() { Mailer().send() }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to     | call   |
+        | Order | Mailer | init() |
+        | Order | Mailer | send() |
+
+    Scenario: A closure and a function outside any type aren't methods
       Given the Swift source:
         """swift
         func log() {}
-        struct Mailer { func send() {} }
         struct Order {
+            var onSend: () -> Void
             func place(completion: () -> Void) {
                 log()
-                Mailer().send()
+                print("placed")
+                onSend()
                 completion()
             }
         }
         """
       Then the calls from Order.place are:
-        | from  | to     | call         |
-        | Order | Order  | log()        |
-        | Order | Order  | Mailer()     |
-        | Order | Mailer | send()       |
-        | Order | Order  | completion() |
+        | from  | to | call         |
+        | Order | ?  | log()        |
+        | Order | ?  | print()      |
+        | Order | ?  | onSend()     |
+        | Order | ?  | completion() |
 
-    # A name with only a dot in front belongs to the type that is expected there, here State. It is drawn as the
-    # caller's own, and followed if the caller has a method of that name.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @undecided
-    Scenario: A name that starts with a dot is taken for a method of the same type
+    # Order can have it from a type that isn't in the source, such as a superclass.
+    Scenario: A bare name that the source doesn't declare is taken for a method of the same type
+      Given the Swift source:
+        """swift
+        class Order: Form {
+            func place() { validate() }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call       |
+        | Order | Order | validate() |
+
+    Scenario: A name that starts with a dot belongs to the type that is expected
       Given the Swift source:
         """swift
         enum State { case failed(Int) }
@@ -163,7 +182,21 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call     |
-        | Order | Order | failed() |
+        | Order | State | failed() |
+
+    Scenario: A name that starts with a dot isn't resolved if its type isn't written near it
+      Given the Swift source:
+        """swift
+        enum State { case failed(Int) }
+        struct Order {
+            func place() { show(.failed(1)) }
+            func show(_ state: State) {}
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call     |
+        | Order | ?     | failed() |
+        | Order | Order | show()   |
 
     Scenario: A pattern isn't a call
       Given the Swift source:
@@ -197,11 +230,7 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Order | limit() |
         | Order | Order | retry() |
 
-    # Store.shared is a value, and is read as a type nested in Store since Store starts with a capital. So its methods
-    # aren't followed: save() makes a call, which isn't drawn.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @undecided
-    Scenario: A shared instance is drawn as a type
+    Scenario: A call on a shared instance goes to its type, and is followed
       Given the Swift source:
         """swift
         struct Store {
@@ -213,8 +242,27 @@ Feature: A sequence diagram draws the calls that a method makes
         }
         """
       Then the calls from Order.place are:
-        | from  | to           | call   |
-        | Order | Store.shared | save() |
+        | from  | to    | call    |
+        | Order | Store | save()  |
+        | Store | Disk  | write() |
+
+    Scenario: A call on another property of a type goes to the property's type
+      Given the Swift source:
+        """swift
+        struct Store {
+            static let archive: Archive = open()
+        }
+        struct Order {
+            func place() {
+                Store.archive.save()
+                Logger.network.info()
+            }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to      | call   |
+        | Order | Archive | save() |
+        | Order | ?       | info() |
 
     # A type is a participant under the name that each call has for it, so one type can be two.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/337

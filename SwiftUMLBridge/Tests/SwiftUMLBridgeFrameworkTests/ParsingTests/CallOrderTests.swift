@@ -59,7 +59,7 @@ struct CallOrderTests {
 
     @Test("a defer finds what is declared in the code around it", arguments: [
         ("func clean() { wipe() }; defer { clean() }; work()", ["work", "clean", "wipe"]),
-        ("struct Tmp { func go() { wipe() } }; defer { Tmp().go() }; work()", ["work", "Tmp", "go", "wipe"]),
+        ("struct Tmp { func go() { wipe() } }; defer { Tmp().go() }; work()", ["work", "init", "go", "wipe"]),
     ])
     func deferredLocal(code: String, expected: [String]) {
         #expect(Self.order("func start() { \(code) }\nfunc clean() { missed() }") == expected)

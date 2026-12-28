@@ -249,6 +249,21 @@ do not.
   condition of an `#if`, such as `os(macOS)`, are no longer calls. In a
   pattern, a static method written like a case, as in `case State.limit():`,
   is taken for one and isn't drawn.
+- **Sequence diagrams send calls to the type that has the method** (#336).
+  Three kinds went to the calling type or to a type that doesn't exist:
+  - A bare name was always a method of the caller. `Mailer()` now goes to
+    `Mailer` as `init()`. A closure, as in `completion()` or `self.onSave()`,
+    and a function outside any type, as `print()`, are unresolved. A nested
+    type's call to a static method of the type around it goes there.
+  - `.failed(1)` in `state = .failed(1)` goes to the type of `state`. If the
+    type isn't written near the call, as in `show(.failed(1))`, it is
+    unresolved.
+  - `Store.shared.save()` goes to the type of `shared` and is followed, where
+    it went to a type called `Store.shared`. `FileManager.default` and the like
+    are a `FileManager`. A path whose type isn't told, as in
+    `Logger.network.info()`, is unresolved.
+
+  Diagrams have more participants for it, as each type that is made is one.
 - **Sequence diagrams follow calls between a nested type and its extensions**
   (#337). A method in `Order`'s body inside `Shop` and one in
   `extension Shop.Order` didn't find each other, and a call written

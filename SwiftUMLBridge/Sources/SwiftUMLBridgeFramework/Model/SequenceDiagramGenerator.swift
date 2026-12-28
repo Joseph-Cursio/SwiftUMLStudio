@@ -56,7 +56,8 @@ public struct SequenceDiagramGenerator: SequenceDiagramGenerating, Sendable {
         )
         let callGraph = CallGraph(
             edges: extracted.flatMap(\.edges), bodies: bodies,
-            closureless: ProjectTypeNames.closureless(in: extracted.map(\.typeNames))
+            closureless: ProjectTypeNames.closureless(in: extracted.map(\.typeNames)),
+            members: ProjectMembers(merging: extracted.map(\.members))
         )
         // With no body chosen, a call filed under this name is a local function's, or a namesake's
         // that cannot be named from outside a body, and the activity diagram draws neither (#235).

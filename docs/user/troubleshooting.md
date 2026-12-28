@@ -83,13 +83,18 @@ Pass `--depth 1` first to confirm the entry method itself is being found. If dep
 
 ### Sequence diagram is full of `Unresolved: foo()` notes
 
-The static call-graph resolver only resolves three patterns:
+The static call-graph resolver only resolves these patterns:
 
 - `self.method()` or `Self.method()` — bound to the caller's type
 - `TypeName.method()` (uppercase first letter) or `TypeName().method()` — bound to that type
+- `TypeName()` — bound to that type, as `init()`
+- `TypeName.shared.method()` — bound to the type of `shared`, if its declaration says it. If the source tells nothing of a `shared`, `default`, `standard`, `main` or `current`, that is `TypeName`
+- `.make()` — bound to the type expected there, if it is written near the call
 - `bareMethod()` (no receiver) — bound to the caller's type
 
-`localVariable.method()`, `parameterName.method()` or `TypeName.make().method()` cannot be resolved without type inference. These calls appear as notes and are not expanded. There is no flag to "fix" this — refactor the call site to one of the three resolvable forms, or accept the notes as documentation of indirection.
+A bare name is a note if it is a closure's, or that of a function outside any type, such as `print()`.
+
+`localVariable.method()`, `parameterName.method()` or `TypeName.make().method()` cannot be resolved without type inference. These calls appear as notes and are not expanded. There is no flag to "fix" this — refactor the call site to one of the resolvable forms, or accept the notes as documentation of indirection.
 
 ### A member named with a keyword is not matched with its declaration
 

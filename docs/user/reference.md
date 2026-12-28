@@ -274,10 +274,14 @@ swiftumlbridge sequence [<paths>...] --entry Type.method [options]
 |---|---|
 | `self.method()`, `Self.method()` | Same type as caller |
 | `TypeName.method()` (uppercase receiver), `TypeName().method()` | `TypeName` |
+| `TypeName()` | `TypeName`, as `init()` |
+| `TypeName.shared.method()` | The type of `shared` |
+| `.make()`, `.failed(1)` | The type expected there, if it is written near the call |
 | `bareMethod()` (no receiver) | Same type as caller |
+| `print()`, `aFunctionOutsideTypes()` | Unresolved — emitted as a note |
 | `variable.method()` (lowercase receiver) | Unresolved — emitted as a note |
 | `TypeName.make().method()`, `TypeName.all[0].method()` | Unresolved — emitted as a note |
-| Closure / complex expression call | Unresolved — emitted as a note |
+| Closure (`completion()`, `self.onSave()`) / complex expression call | Unresolved — emitted as a note |
 
 An enum case in a pattern and the condition of an `#if` aren't calls: see [Call resolution](#call-resolution).
 
@@ -946,10 +950,30 @@ The sequence extractor uses SwiftSyntax to walk function bodies. Only statically
 |---|---|---|
 | `self.method()`, `Self.method()` | Yes | same as caller |
 | `TypeName.method()` (uppercase), `TypeName().method()` | Yes | `TypeName` |
-| `bareMethod()` | Yes | same as caller |
+| `TypeName()`, `Self()` | Yes, as `init()` | `TypeName`, same as caller |
+| `TypeName.shared.method()` | If the type of `shared` is told | the type of `shared` |
+| `.make()`, `.failed(1)` | If the type expected there is written near it | that type |
+| `bareMethod()` | Yes | same as caller, or a type around it |
+| `aFunctionOutsideTypes()`, `print()` | No | `nil` — emitted as note |
+| `completion()`, `self.onSave()`, for a closure | No | `nil` — emitted as note |
 | `variable.method()` (lowercase) | No | `nil` — emitted as note |
 | `TypeName.make().method()`, `TypeName.all[0].method()` | No | `nil` — emitted as note |
 | `{ }()` or complex expression | No | `nil` — emitted as note |
+
+**A bare name** is looked up as Swift does it. `log()` is one of these, in this order:
+
+1. A closure in a parameter or local variable of the code around the call, which is unresolved, or a function declared there.
+2. A method of the type around the call, of a supertype, or a static one of a type around that. If the name is a property's, it is a closure and is unresolved.
+3. A function outside any type that takes what the call passes, or a closure in a variable there. No participant has it, so it is unresolved. The sources have to declare it, unless it is a common one of Swift's or Apple's, such as `print` or `fatalError`.
+4. Failing all of those, a method of the calling type, as it can be inherited from a type that isn't in the sources. If one of the others has the name of such a method, the call goes there instead.
+
+A name with a capital first, as `Mailer()` or `_Mailer()`, is a type's in place of the last, so it calls an initializer. That is also so for a C function such as `CFRelease()`, which can't be told from a type. The calls in an initializer aren't followed.
+
+**A name with only a dot in front** belongs to the type that is expected there. It is found if it is written for the variable, parameter or function result that the value is given to, or for a property of the type around the call or a static one of a type around that: in `state = .failed(1)`, from `var state: State` or `var state = State.idle`. As an argument of a call, in a collection, in a comparison, or assigned to another value's property, as in `view.state = .failed(1)`, it is unresolved.
+
+**A path of names from a type**, as `Store.shared.queue`, goes to the type of its last property. That is told by the property's written type, or by a value such as `Store()` or `State.idle`. If the sources tell nothing of a `shared`, `default`, `standard`, `main` or `current`, it is the type in front, so `FileManager.default.removeItem()` goes to `FileManager`. Any other is unresolved, and so is one whose type is an optional or a protocol of the sources.
+
+A generic parameter or an associated type stands for any type, so a call to one, such as `Item.make()`, is unresolved. The sources have to declare it, unless it is one of a common type of Swift's or Apple's, such as `Element` in an extension of `Array`.
 
 An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`. In a pattern, `.name()` and `Type.name()`, with or without values, are taken for enum cases, so a call to a static method written that way isn't drawn.
 
@@ -976,7 +1000,7 @@ A method is followed once. If several calls reach it, that is from the one neare
 #### Sequence diagram limitations
 
 - **Variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved.
-- **No dynamic dispatch resolution.** A call through a value of a protocol type is unresolved, like any other call to a value. A bare or `self` call to a protocol's method goes to the caller's own type, and isn't followed into the protocol's extension.
+- **No dynamic dispatch resolution.** A call through a value of a protocol type is unresolved, like one to a variable. A bare or `self` call to a protocol's method goes to the caller's own type, and isn't followed into the protocol's extension.
 - **Some methods aren't followed.** These are a superclass's, those in an extension written with the module's name (`extension MyApp.Shop.Order`), and those of a type called by a nested typealias's name.
 - **Entry point must exist.** If no functions match `Type.method` in the parsed sources, `SequenceScript.empty` is returned and the diagram is blank.
 - **Depth applies per unique caller.** Each `Type.method` pair is visited at most once, regardless of depth.
@@ -2107,9 +2131,9 @@ A single directed call relationship extracted from a function body by `CallGraph
 public internal(set) var callerType: String     // Type that contains the calling method
 public let callerMethod: String   // Name of the calling method
 public internal(set) var calleeType: String?    // Type of the callee; nil when unresolved
-public let calleeMethod: String   // Name of the called method
+public internal(set) var calleeMethod: String // Name of the called method
 public internal(set) var isAsync: Bool // true for a call that `await` or `async let` waits for
-public let isUnresolved: Bool     // true when the callee type cannot be statically determined
+public internal(set) var isUnresolved: Bool // true when the callee type cannot be statically determined
 ```
 
 ---
