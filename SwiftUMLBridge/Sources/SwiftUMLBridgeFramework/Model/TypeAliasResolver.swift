@@ -172,6 +172,16 @@ struct TypeAliasResolver {
         return lookup.recordedName(of: type.declaration)
     }
 
+    /// The name the type `name` means where a declaration in `scope` writes it in its inheritance
+    /// clause is recorded under, so every name for one declaration comes to one: `ModA.Outer.Added`
+    /// for `Outer.Added` where `extension ModA.Outer` declares it, as class diagrams draw it. `nil`
+    /// when it means no type the project declares (`declaringModule(of:from:)`).
+    func recordedName(of name: String, from scope: DeclarationScope) -> String? {
+        guard let lookup else { return nil }
+        return lookup.type(lookup.qualifiedName(ofWritten: name, from: scope), from: scope)
+            .flatMap { lookup.recordedName(of: $0.declaration) }
+    }
+
     /// The module of the type `name` means where a declaration in `scope` writes it in its
     /// inheritance clause, the one the class diagram ends that edge on: the nearest of the types
     /// the file sees, by its imports and module, with every typealias followed and a module
