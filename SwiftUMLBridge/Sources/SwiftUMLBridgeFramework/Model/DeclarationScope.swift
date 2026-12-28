@@ -25,6 +25,10 @@ struct DeclarationScope {
     let enclosingExtension: (name: String, isSugared: Bool)?
     /// The declaration's own access level, as the parser reports it; nil when not known.
     let accessibility: ElementAccessibility?
+    /// Whether a name written here may be read by a target's folder (`TypeLookup.typeInFolder`).
+    /// Not so for the parts of a composition's typealias, which are read where that is declared:
+    /// which typealias a name means is a guess with no module known.
+    var readsFolders = true
 
     /// The scope of `item`, a member of `container` when `item.parent` is not set: a typealias
     /// is never flattened out of its type's members.

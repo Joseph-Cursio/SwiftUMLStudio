@@ -267,6 +267,8 @@ extension LayoutGraphBuilder {
         private var members: Set<String> = []
         /// The members recorded under each type's last part.
         private var membersOf: [String: Set<String>] = [:]
+        /// The last part of every nested type's and typealias's name.
+        private(set) var nestedNames: Set<String> = []
         /// The last part of each superclass as written, and of what a typealias of one aliases.
         private var superclasses: Set<String> = []
         /// The last part of each typealias's target, or of each part of its composition, by the
@@ -289,6 +291,7 @@ extension LayoutGraphBuilder {
             if parts.count > 1 {
                 let container = parts[parts.count - 2]
                 membersOf[container, default: []].insert(last)
+                nestedNames.insert(last)
                 if superclasses.contains(container) { members.insert(last) }
             }
             if superclass != nil || declared.aliasTarget != nil { containers.insert(last) }

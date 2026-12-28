@@ -221,8 +221,10 @@ struct TypeAliasResolver {
                 continue
             }
             guard !isExcluded(next), followed.insert(composition.declaration).inserted else { continue }
+            var scope = composition.scope
+            scope.readsFolders = false
             pending += (composition.compositionParts ?? []).reversed().map {
-                SyntaxStructure.CarriedSupertype(supertype: SyntaxStructure(name: $0), scope: composition.scope)
+                SyntaxStructure.CarriedSupertype(supertype: SyntaxStructure(name: $0), scope: scope)
             }
         }
         return split
@@ -234,6 +236,8 @@ struct TypeAliasResolver {
     /// Base` in `enum Outer`. A module qualifier is read here (#124), as SVG reads it, so
     /// excluding `Q` hides `struct S: ModA.Q`, and excluding `StoreType` or `Store` hides
     /// `struct S: Lib.StoreType` after Lib's `typealias StoreType = Store`.
+    /// Without a package, `Q` hides `struct S: ModA.Q` where a target's folder tells what `ModA.Q`
+    /// is (`TypeLookup.typeInFolder(named:from:)`), but `Store` does not hide `Lib.StoreType`.
     func isExcluded(
         _ supertype: SyntaxStructure, from scope: DeclarationScope, byPatterns patterns: [String]?
     ) -> Bool {
@@ -245,6 +249,11 @@ struct TypeAliasResolver {
         var resolved = [resolve(name, from: scope), lookup.resolvedName(of: qualified, from: scope)]
         if lookup.readsModule(qualified.name, from: scope),
            let recorded = lookup.recordedName(of: qualified.name, from: scope) {
+            resolved.append(recorded)
+        }
+        if lookup.type(qualified, from: scope) == nil,
+           let type = lookup.typeInFolder(named: name, from: scope),
+           let recorded = lookup.recordedName(of: type.declaration) {
             resolved.append(recorded)
         }
         return resolved.contains { $0 != name && SyntaxStructure(name: $0).isExcluded(byPatterns: patterns) }

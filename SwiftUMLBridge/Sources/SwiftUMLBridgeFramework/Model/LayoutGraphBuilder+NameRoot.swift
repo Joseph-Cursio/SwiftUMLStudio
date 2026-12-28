@@ -57,7 +57,9 @@ extension LayoutGraphBuilder.TypeLookup {
     /// Swift extends no composition, so a typealias of one is never the type
     /// (`typeBesideCompositions(named:from:depth:)`).
     /// `mergeExtensions`, the `ext` edge, the edges of the types nested in an extension, its
-    /// stand-ins and the access cap on those nested types all ask this, so they agree.
+    /// stand-ins and the access cap on those nested types all ask this, so they agree. Where this
+    /// finds no type, the `ext` edge alone may still find one by its target's folder
+    /// (`typeInFolder(named:from:)`).
     func extendedType(
         named name: String, from scope: LayoutGraphBuilder.Scope, isSugared: Bool, depth: Int = 0
     ) -> LayoutGraphBuilder.Declared? {
