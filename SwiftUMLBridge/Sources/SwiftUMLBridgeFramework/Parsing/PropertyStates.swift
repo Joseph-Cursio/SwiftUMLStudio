@@ -65,15 +65,20 @@ struct PropertyStates: Hashable {
 }
 
 extension ExprSyntax {
-    /// The name in `self.prop` or `prop`. A bare one may be a local variable's: see `LocalVariables`.
+    /// The name in `self.prop`, `self?.prop` or `prop`. A bare one may be a local variable's: see `LocalVariables`.
     var ownPropertyName: String? {
         // Told from the token, so `` `self` `` is `self` as well, though `canonicalName` keeps its
         // backticks.
         if let memberAccess = self.as(MemberAccessExprSyntax.self),
-           memberAccess.base?.as(DeclReferenceExprSyntax.self)?.baseName.expressionName == "self" {
+           memberAccess.base?.unwrapped.as(DeclReferenceExprSyntax.self)?.baseName.expressionName == "self" {
             return memberAccess.declName.baseName.memberReferenceName
         }
         return self.as(DeclReferenceExprSyntax.self)?.baseName.canonicalName
+    }
+
+    /// `self` for `self?` and `self!`, and `.idle` for `.idle?`.
+    var unwrapped: ExprSyntax {
+        self.as(OptionalChainingExprSyntax.self)?.expression ?? self.as(ForceUnwrapExprSyntax.self)?.expression ?? self
     }
 
     /// What is assigned to, if this is on the left of an assignment, which may be written
@@ -93,7 +98,7 @@ extension SwitchCaseSyntax {
         guard case .case(let label) = label else { return [] }
         return label.caseItems.compactMap { item in
             guard let pattern = item.pattern.as(ExpressionPatternSyntax.self),
-                  let caseName = enumCase(pattern.expression) else { return nil }
+                  let caseName = enumCase(pattern.expression.unwrapped) else { return nil }
             return PropertyState(
                 caseName: caseName, guardText: item.whereClause?.condition.singleLineDescription
             )

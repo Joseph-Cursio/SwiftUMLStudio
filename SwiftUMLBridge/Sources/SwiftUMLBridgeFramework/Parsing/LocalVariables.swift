@@ -1,4 +1,3 @@
-import SwiftLexicalLookup
 import SwiftSyntax
 
 /// The local variables of one member of a type, such as a function, that have the name of a property
@@ -52,28 +51,16 @@ final class LocalVariables {
 
     /// Whether `name` means a local variable where `node` is, and not a member or a parameter.
     private func isVariable(_ name: Identifier, seenFrom node: DeclReferenceExprSyntax) -> Bool {
-        guard let statements = node.statementsAround else { return lookUp(name, from: node) }
+        guard let statements = node.statementsAround else {
+            return node.localDeclaration(of: name)?.is(IdentifierPatternSyntax.self) == true
+        }
         // Each lookup goes over the statements around, so many assignments in one list of them would
         // take a time that grows with the square of its length.
         let before = names.variables[name.name]?.count { $0 < node.position } ?? 0
         let place = Place(name: name.name, statements: statements.id, declarationsBefore: before)
-        let found = variables[place] ?? lookUp(name, from: node)
+        let found = variables[place] ?? (node.localDeclaration(of: name)?.is(IdentifierPatternSyntax.self) == true)
         variables[place] = found
         return found
-    }
-
-    private func lookUp(_ name: Identifier, from node: DeclReferenceExprSyntax) -> Bool {
-        for result in node.lookup(name) {
-            switch result {
-            case .lookForMembers: return false
-
-            // The nearest comes first.
-            case .fromScope(_, let names): return names.first?.syntax.is(IdentifierPatternSyntax.self) == true
-
-            default: continue
-            }
-        }
-        return false
     }
 
     // MARK: - Uses
@@ -104,12 +91,17 @@ final class LocalVariables {
     }
 }
 
-private extension DeclReferenceExprSyntax {
+extension DeclReferenceExprSyntax {
     /// The assignment to this, if this is what it assigns to.
     var assignment: SequenceExprSyntax? {
-        guard let sequence = parent?.parent?.as(SequenceExprSyntax.self) else { return nil }
+        // In `try phase = next()`, the `try` is around the name alone.
+        var target = Syntax(self)
+        while let parent = target.parent, parent.is(TryExprSyntax.self) || parent.is(AwaitExprSyntax.self) {
+            target = parent
+        }
+        guard let sequence = target.parent?.parent?.as(SequenceExprSyntax.self) else { return nil }
         let start = Array(sequence.elements.prefix(2))
-        return start.count == 2 && start[0].id == id && start[1].is(AssignmentExprSyntax.self) ? sequence : nil
+        return start.count == 2 && start[0].id == target.id && start[1].is(AssignmentExprSyntax.self) ? sequence : nil
     }
 
     var isAssigned: Bool { assignment != nil }

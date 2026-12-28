@@ -192,9 +192,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | a closure in a computed property | var body: some View { Button("Start") { phase = .running } }    |
         | a property observer              | @State private var isOn = false { didSet { phase = .running } } |
 
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/309
-    @undecided
-    Scenario Outline: Assigning a case through <what> doesn't make a candidate
+    Scenario Outline: Assigning a case through <what> counts
       Given the Swift source:
         """swift
         enum Phase { case idle, running }
@@ -206,13 +204,69 @@ Feature: A state machine is an enum property and the code that assigns it
             }
         }
         """
-      Then there are no candidates
+      Then the candidate Job.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | *    | running | start   |
 
       Examples:
-        | what             | code                                           |
-        | a weak self      | Task { [weak self] in self?.phase = .running } |
-        | a conditional    | phase = isReady ? .running : .idle             |
-        | an if expression | phase = if isReady { .running } else { .idle } |
+        | what                    | code                                                          |
+        | a weak self             | Task { [weak self] in self?.phase = .running }                |
+        | an unwrapped self       | Task { [weak self] in self!.phase = .running }                |
+        | one branch of a value   | phase = isReady ? .running : phase                            |
+        | an if that can end      | phase = if isReady { .running } else { fatalError("Not yet") } |
+
+    Scenario Outline: Each case that <what> can give is a transition
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, done }
+        final class Job {
+            var isReady = true
+            var isDone = false
+            var phase: Phase = .idle
+            func start() {
+                switch phase {
+                case .idle: phase = <value>
+                default: break
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | start   |
+        | idle | done    | start   |
+
+      Examples:
+        | what                         | value                                                                     |
+        | a conditional                | isReady ? .running : .done                                                |
+        | a conditional in parentheses | (isReady ? Phase.running : .done)                                         |
+        | a conditional in another     | isReady ? .running : isDone ? .done : next()                              |
+        | an if expression             | if isReady { .running } else if isDone { .done } else { next() }          |
+        | a switch expression          | switch isReady { case true: .running; case false: isDone ? .done : next() } |
+
+    # So a function that only does this gives high confidence, like a switch with an assignment in each case.
+    Scenario: A value that a switch over the property gives starts from the case it is given in
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, done }
+        final class Job {
+            var phase: Phase = .idle
+            func advance() {
+                phase = switch phase {
+                case .idle: .running
+                case .running: .done
+                case .done: phase
+                }
+            }
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to      | trigger |
+        | idle    | running | advance |
+        | running | done    | advance |
 
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/310
     @undecided
@@ -1208,6 +1262,31 @@ Feature: A state machine is an enum property and the code that assigns it
         | other.phase                            |
         | Defaults.running                       |
         | Phase.start                            |
+        | last ?? .running                       |
+        | isReady ? next() : last ?? .running    |
+
+    Scenario Outline: The case in the condition of <value> isn't assigned
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        final class Job {
+            func copy(last: Phase) {
+                switch phase {
+                case .idle: phase = <value>
+                case .running: phase = .idle
+                }
+            }
+            var phase: Phase = .idle
+        }
+        """
+      Then the candidate Job.Phase has high confidence
+      And its transitions are:
+        | from    | to   | trigger |
+        | idle    | idle | copy    |
+        | running | idle | copy    |
+
+      Examples:
+        | value                                  |
         | .running == last ? .idle : next()      |
         | Phase.running == last ? .idle : next() |
 

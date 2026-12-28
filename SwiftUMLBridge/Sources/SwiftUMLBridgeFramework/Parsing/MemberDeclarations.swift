@@ -1,0 +1,120 @@
+import SwiftLexicalLookup
+import SwiftSyntax
+
+/// Where one member of a type declares names, as parameters or in its code.
+final class MemberDeclarations: SyntaxVisitor {
+    /// A place where a name means the same as anywhere else in the same statements, after as many
+    /// declarations of it.
+    private struct Place: Hashable {
+        let name: String
+        let statements: SyntaxIdentifier
+        let declarationsBefore: Int
+    }
+
+    /// The most lookups for one member. After that, names are taken for members.
+    private static let mostLookups = 200
+
+    private var declarations: [String: [Syntax]] = [:]
+    private var known: [Place: Syntax?] = [:]
+    private var lookupCount = 0
+
+    init(in member: Syntax) {
+        super.init(viewMode: .sourceAccurate)
+        walk(member)
+    }
+
+    func declaration(of name: Identifier, at node: Syntax) -> Syntax? {
+        guard let all = declarations[name.name], let first = all.first else { return nil }
+        if all.count == 1, first.isParameter {
+            return first.isDeclared(at: node) ? first : nil
+        }
+        // One in the statement itself can be there for a part of it, as in `let phase = phase`.
+        let ancestors = sequence(first: node, next: \.parent)
+        guard let item = ancestors.first(where: { $0.is(CodeBlockItemSyntax.self) }), let statements = item.parent,
+              !all.contains(where: { item.position <= $0.position && $0.position < node.position }) else {
+            return lookUp(name, from: node)
+        }
+        let before = all.count { $0.position < item.position }
+        let place = Place(name: name.name, statements: statements.id, declarationsBefore: before)
+        if let found = known[place] { return found }
+        let found = lookUp(name, from: node)
+        known[place] = .some(found)
+        return found
+    }
+
+    private func lookUp(_ name: Identifier, from node: Syntax) -> Syntax? {
+        lookupCount += 1
+        return lookupCount > Self.mostLookups ? nil : node.localDeclaration(of: name)
+    }
+
+    private func add(_ name: TokenSyntax, _ declaration: some SyntaxProtocol) {
+        if let key = name.identifier?.name { declarations[key, default: []].append(Syntax(declaration)) }
+    }
+
+    override func visit(_ node: IdentifierPatternSyntax) -> SyntaxVisitorContinueKind {
+        add(node.identifier, node)
+        return .visitChildren
+    }
+
+    override func visit(_ node: FunctionParameterSyntax) -> SyntaxVisitorContinueKind {
+        add(node.secondName ?? node.firstName, node)
+        return .visitChildren
+    }
+
+    override func visit(_ node: ClosureParameterSyntax) -> SyntaxVisitorContinueKind {
+        add(node.secondName ?? node.firstName, node)
+        return .visitChildren
+    }
+
+    override func visit(_ node: ClosureShorthandParameterSyntax) -> SyntaxVisitorContinueKind {
+        add(node.name, node)
+        return .visitChildren
+    }
+
+    override func visit(_ node: ClosureCaptureSyntax) -> SyntaxVisitorContinueKind {
+        add(node.name, node)
+        return .visitChildren
+    }
+
+    override func visit(_ node: CatchClauseSyntax) -> SyntaxVisitorContinueKind {
+        // `catch { … }` has an `error` that isn't written.
+        if node.catchItems.isEmpty { declarations["error", default: []].append(Syntax(node)) }
+        return .visitChildren
+    }
+}
+
+extension SyntaxProtocol {
+    /// What declares `name` where this is, by Swift's own lookup. Nil if a member is meant.
+    func localDeclaration(of name: Identifier) -> Syntax? {
+        for result in lookup(name) {
+            switch result {
+            case .lookForMembers: return nil
+
+            // The nearest comes first.
+            case .fromScope(_, let names):
+                if let first = names.first { return Syntax(fromProtocol: first.syntax) }
+
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    /// Whether this is a parameter of a function, initializer or closure.
+    var isParameter: Bool {
+        `is`(FunctionParameterSyntax.self) || `is`(ClosureParameterSyntax.self)
+            || `is`(ClosureShorthandParameterSyntax.self)
+    }
+}
+
+private extension SyntaxProtocol {
+    /// Whether `node` is in the code that has this parameter.
+    func isDeclared(at node: Syntax) -> Bool {
+        let code = sequence(first: Syntax(self), next: \.parent).lazy.compactMap { ancestor -> Syntax? in
+            if let closure = ancestor.as(ClosureExprSyntax.self) { return Syntax(closure.statements) }
+            if let function = ancestor.as(FunctionDeclSyntax.self) { return function.body.map { Syntax($0) } }
+            return ancestor.as(InitializerDeclSyntax.self)?.body.map { Syntax($0) }
+        }.first
+        return code.map { $0.position <= node.position && node.position < $0.endPosition } == true
+    }
+}

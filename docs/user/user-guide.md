@@ -724,7 +724,7 @@ The `state` subcommand auto-detects state machines in your source and renders th
 
 1. An `enum` with no associated values whose cases represent states.
 2. A property on another type, with that enum written as its type.
-3. Mutations of that property through a `switch`, such as `switch self.prop { case .x: self.prop = .y }`.
+3. Mutations of that property through a `switch`, such as `switch self.prop { case .x: self.prop = .y }` or `self.prop = switch self.prop { case .x: .y … }`.
 
 When all three are present, the candidate is reported as HIGH confidence. Partial matches produce lower ones:
 
@@ -734,6 +734,8 @@ When all three are present, the candidate is reported as HIGH confidence. Partia
 The three can be in different files, as when `Job+Phase.swift` has an extension with the enum. Of several types that a name can mean, one in the property's own file is taken first, even if the property's type has a nested one in another file. Otherwise a nested one is taken before one at the top of a file, and of those alike the one in the nearest folder. What is `private` or `fileprivate`, or belongs to a module that the file doesn't import, isn't considered. A folder only counts as a module if one of the files you pass imports it. If the function's file has a type of its own with the name of the enum that is meant, the assignments in that file can be left out without a note. So can a value written through a typealias of the enum that is in another file, as in `phase = Mode.running`, unless the property is written with that typealias too. So pass the folder with all of the files, and not only the one with the functions.
 
 A type that is declared in several files, such as one for each platform, is still one candidate. It gets the lowest of their confidences.
+
+A property can be assigned as `phase`, `self.phase` or `self?.phase`. If the value is a conditional, `if` or `switch` expression, each case that it can give is a transition: two for `phase = isReady ? .running : .failed`. In `phase = switch phase { case .idle: .running … }`, each starts from the case that it is given in, and one in `default:` has no known start. A value that isn't written as a case, such as `next()`, makes none.
 
 The exact rules are in [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature), as scenarios that run as tests.
 

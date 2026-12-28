@@ -5,7 +5,8 @@ import Testing
 @Suite("Local variables")
 struct LocalVariablesTests {
     /// The arrows, as `idle>done`, of a type whose property is `phase` and whose members are `members`.
-    private func arrows(_ members: String, before: String = "") -> Set<String> {
+    /// With `noted`, also those that the diagram leaves out with a note.
+    private func arrows(_ members: String, before: String = "", noted: Bool = false) -> Set<String> {
         let source = """
         \(before)
         enum Phase { case idle, running, done }
@@ -14,8 +15,9 @@ struct LocalVariablesTests {
             \(members)
         }
         """
-        let machine = StateMachineExtractor.extract(from: source).first
-        return Set(machine?.transitions.map { "\($0.from)>\($0.toState)" } ?? [])
+        guard let machine = StateMachineExtractor.candidates(in: source).first else { return [] }
+        let all = machine.transitions + (noted ? machine.omittedTransitions : [])
+        return Set(all.map { "\($0.from)>\($0.toState)" })
     }
 
     @Test("a variable of any kind is left out when nothing is done with it", arguments: [
@@ -113,7 +115,8 @@ struct LocalVariablesTests {
     func handedOn(use: String) {
         let members = "func set(_ value: Phase) {}; func run(completion: (Phase) -> Void) {"
             + "var phase = Phase.idle; phase = .done; \(use) }"
-        #expect(arrows(members) == ["*>done"])
+        // Some of these assign the property a case too.
+        #expect(arrows(members, noted: true).contains("*>done"))
     }
 
     /// Each comes after `var phase = Phase.idle; phase = .done`.
@@ -195,6 +198,17 @@ struct LocalVariablesTests {
         let body = first + "\n" + String(repeating: "print(count)\nphase = .done\n", count: 4_000)
         let start = ContinuousClock.now
         #expect(arrows("func run() { \(body) }").isEmpty == first.hasPrefix("var"))
+        WallClockLimit.expect(ContinuousClock.now - start, under: .seconds(30))
+    }
+
+    @Test("many names to look up take a time in proportion to them", arguments: [
+        ("func run() { switch phase { case .idle:\n", "phase = isReady ? .running : phase\n", "default: break } }"),
+        ("func run(_ phase: Phase) {\n", "switch phase { case .idle: self.phase = .done; default: break }\n", "}"),
+        ("func run() { change { phase in\n", "switch phase { case .idle: self.phase = .done; default: () }\n", "} }"),
+    ])
+    func manyLookups(first: String, line: String, last: String) {
+        let start = ContinuousClock.now
+        #expect(!arrows(first + String(repeating: line, count: 1_000) + last).isEmpty)
         WallClockLimit.expect(ContinuousClock.now - start, under: .seconds(30))
     }
 
