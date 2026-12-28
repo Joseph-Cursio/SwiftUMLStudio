@@ -55,9 +55,8 @@ public struct CallEdge: Sendable, Hashable {
     /// superclass, isn't among them.
     var calleePaths: [String] = []
 
-    /// The call's argument labels, `_` for none, which tell the overload it calls; `nil` when
-    /// they cannot, as with a trailing closure.
-    var argumentLabels: [String]?
+    /// What tells the overload it calls. `nil` for an edge made with `init`.
+    var overload: CalledOverload?
 
     public init(
         callerType: String,

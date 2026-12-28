@@ -7,13 +7,17 @@ public struct CallGraph: Sendable {
     /// which a call is followed into (#235). Empty for a graph made with `init(edges:)`.
     let bodies: [CallBody]
 
+    /// The names of types that no closure can be passed for (`ProjectTypeNames.closureless(in:)`).
+    let closureless: Set<String>
+
     public init(edges: [CallEdge]) {
         self.init(edges: edges, bodies: [])
     }
 
-    init(edges: [CallEdge], bodies: [CallBody]) {
+    init(edges: [CallEdge], bodies: [CallBody], closureless: Set<String> = []) {
         self.edges = edges
         self.bodies = bodies
+        self.closureless = closureless
     }
 
     /// Performs a depth-limited BFS from the given entry point and returns all traversed edges in order.
@@ -49,7 +53,7 @@ public struct CallGraph: Sendable {
         for edge in edges {
             if let body = edge.callerBody { written[body, default: []].append(edge) }
         }
-        let index = CallBodies(bodies)
+        let index = CallBodies(bodies, closureless: closureless)
         var reachedAs = [entry.identifier: (name: entry.type, path: entry.path)]
         return breadthFirst(from: entry.identifier, maxDepth: maxDepth) { caller in
             (written[caller] ?? []).map { edge in

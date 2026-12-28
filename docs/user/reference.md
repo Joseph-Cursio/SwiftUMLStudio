@@ -938,7 +938,9 @@ The sequence extractor uses SwiftSyntax to walk function bodies. Only statically
 
 An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`. In a pattern, `.name()` and `Type.name()`, with or without values, are taken for enum cases, so a call to a static method written that way isn't drawn.
 
-A resolved call is followed into the method that it names, whether that is in the type's own body or in an extension, also for a nested type: from `Order`'s body inside `Shop` into `extension Shop.Order`, and back. A bare call and one to `self` or `Self` stay in the type around them, if it has the method.
+A resolved call is followed into the method that it names, whether that is in the type's own body or in an extension, also for a nested type: from `Order`'s body inside `Shop` into `extension Shop.Order`, and back. A bare call and one to `self` or `Self` stay in the type around them, if it has the method with an overload that fits.
+
+Of several overloads, a call is followed into those that fit its argument labels and trailing closures. A trailing closure fits a parameter unless that has a type that is declared in the sources, or a common one such as `Int`. If a type isn't known, it may be a function's. The types of other arguments aren't compared, so for `charge(5)` both `charge(_ amount: Int)` and `charge(_ account: String)` are followed. `Order.pay(order)` can give the function that pays `order`, so if no static `pay` takes one value, each `pay` of an order is followed. If no overload fits, none is, as the method is then another one, such as a superclass's.
 
 Any other call is matched by name, and nothing tells which type Swift means. If both a top-level `Order` and `Shop.Order` have a `log()`, the calls of both can be drawn for `Order.log()`. So can those of another type called `Order` for a bare `log()` that its own type doesn't declare, as when it is inherited.
 

@@ -4,8 +4,11 @@ struct CallBodies {
     /// Those that can be named from outside a body, by the whole name of their type and their own.
     private var byWholePath: [String: [CallBody]] = [:]
     private var byName: [String: [CallBody]] = [:]
+    /// The names of types that no closure can be passed for.
+    private let closureless: Set<String>
 
-    init(_ bodies: [CallBody]) {
+    init(_ bodies: [CallBody], closureless: Set<String> = []) {
+        self.closureless = closureless
         for body in bodies {
             byIdentifier[body.identifier] = byIdentifier[body.identifier] ?? body
             byName["\(body.type).\(body.method)", default: []].append(body)
@@ -14,8 +17,8 @@ struct CallBodies {
     }
 
     /// The bodies a resolved call can reach: the function local to a body it names, or else the
-    /// methods of its name in the type it calls into, and of those the overloads its argument
-    /// labels fit.
+    /// methods of its name in the type it calls into, and of those the overloads that fit what it
+    /// passes (`fitting(_:_:)`).
     ///
     /// A bare call, or one to `self` or `Self`, reaches the methods of the type around it. A type it
     /// names can be one that `calleePaths` doesn't know, so that call reaches the first of them with
@@ -27,19 +30,23 @@ struct CallBodies {
         let method = edge.calleeMethod.canonicalMemberIdentifier
         let named = byName["\(type).\(method)"] ?? []
         if let localType = edge.calleeLocalType {
-            return CallParameter.narrowed(named.filter { $0.localType == localType }, to: edge.argumentLabels)
+            return fitting(named.filter { $0.localType == localType }, edge)
         }
         let found = edge.calleePaths.lazy.compactMap { byWholePath["\($0).\(method)"] }.first ?? []
-        // With no overload that fits, the method is another type's, such as a superclass's. Only the
-        // labels are compared, and with a trailing closure they aren't known, so any overload fits.
-        if edge.isToSelf, !edge.isImplicitMember, found.contains(where: { $0.accepts(edge.argumentLabels) }) {
-            return CallParameter.narrowed(found, to: edge.argumentLabels)
+        // With no overload that fits, the method is another type's, such as a superclass's.
+        if edge.isToSelf, !edge.isImplicitMember {
+            let own = fitting(found, edge)
+            if !own.isEmpty { return own }
         }
         let reachable = named.filter(\.isNameable)
         let known = Set(reachable.map(\.identifier))
-        return CallParameter.narrowed(
-            reachable + found.filter { !known.contains($0.identifier) }, to: edge.argumentLabels
-        )
+        return fitting(reachable + found.filter { !known.contains($0.identifier) }, edge)
+    }
+
+    /// Of `bodies`, those that fit what `edge` passes: not `load(_:)` for `load()`. None if none does,
+    /// as the method that Swift calls is then one that isn't followed, such as a superclass's.
+    private func fitting(_ bodies: [CallBody], _ edge: CallEdge) -> [CallBody] {
+        edge.overload?.reached(among: bodies, closureless: closureless) ?? bodies
     }
 
     /// `edge`, which an `await` covers, as asynchronous if every body it reaches is declared `async`.

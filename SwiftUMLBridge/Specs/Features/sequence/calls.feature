@@ -523,9 +523,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Order | pay()      |
         | Order | Order | transfer() |
 
-    # A trailing closure has no label, so today both overloads are followed, and transfer() is drawn as well.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/304
-    @wip
     Scenario: A trailing closure tells which overload is called too
       Given the Swift source:
         """swift

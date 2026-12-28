@@ -54,7 +54,10 @@ public struct SequenceDiagramGenerator: SequenceDiagramGenerating, Sendable {
         let chosen = CallGraphExtractor.entryBody(
             named: listed.type, among: types, method: listed.method, in: bodies
         )
-        let callGraph = CallGraph(edges: extracted.flatMap(\.edges), bodies: bodies)
+        let callGraph = CallGraph(
+            edges: extracted.flatMap(\.edges), bodies: bodies,
+            closureless: ProjectTypeNames.closureless(in: extracted.map(\.typeNames))
+        )
         // With no body chosen, a call filed under this name is a local function's, or a namesake's
         // that cannot be named from outside a body, and the activity diagram draws neither (#235).
         let traversed = chosen.map { callGraph.traverse(from: $0, maxDepth: depth) } ?? []
