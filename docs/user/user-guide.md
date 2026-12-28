@@ -536,6 +536,8 @@ Types mode is the default. It extracts inheritance and protocol conformance edge
 - `class` declarations produce `.inherits` edges (solid arrows).
 - `struct`, `enum`, `actor`, and `protocol` declarations produce `.conforms` edges (dashed arrows).
 
+A nested type has edges of its own, under its name with the types around it, as `Outer.Inner`. A supertype's generic arguments are left out, so `class IntBox: Box<Int>` has an edge to `Box`.
+
 ```bash
 # Type-level dependency graph, opened in browser
 swiftumlbridge deps Sources/
@@ -597,6 +599,9 @@ swiftumlbridge deps Sources/ --exclude "Generated*"
 
 # Exclude multiple patterns
 swiftumlbridge deps Sources/ --exclude "Generated*" --exclude "Stub*"
+
+# Exclude a nested type by its own name, whatever types are around it
+swiftumlbridge deps Sources/ --exclude "CodingKeys"
 
 # Exclude a specific module from the module graph
 swiftumlbridge deps Sources/ --modules --exclude "Foundation"

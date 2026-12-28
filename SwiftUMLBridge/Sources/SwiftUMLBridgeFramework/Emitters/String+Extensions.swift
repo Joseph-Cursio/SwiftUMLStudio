@@ -1,4 +1,6 @@
 import Foundation
+import SwiftParser
+import SwiftSyntax
 
 internal extension String {
     mutating func appendAsNewLine(_ content: String) {
@@ -85,8 +87,32 @@ private let nomnomlIdentifierReserved = CharacterSet(charactersIn: "<>[]|;\\%")
     .union(.controlCharacters)
 
 internal extension String {
+    /// This type name without its generic arguments, wherever they stand in it: `Outer.Inner` for
+    /// `Outer<Int>.Inner<String>`. The `>` of a `->` closes none, and what stands between backticks
+    /// is part of a name. A name with a comment, or with whitespace left in it, is read by the parser. One
+    /// with an unclosed `<` is left as it is.
     func removeAngleBracketsWithContent() -> String {
-        replacingOccurrences(of: "\\<.*\\>", with: "", options: .regularExpression)
+        guard contains("<") else { return self }
+        var kept = ""
+        var depth = 0
+        var isInBackticks = false
+        var previous: Character?
+        for character in self {
+            if character == "`" { isInBackticks.toggle() }
+            if character == "<", !isInBackticks {
+                depth += 1
+            } else if character == ">", !isInBackticks, depth > 0, previous != "-" {
+                depth -= 1
+            } else if depth == 0 {
+                kept.append(character)
+            }
+            previous = character
+        }
+        if contains("/*") || kept.contains(where: \.isWhitespace) {
+            var parser = Parser(self)
+            if let name = TypeSyntax.parse(from: &parser).extendedTypeName { return name }
+        }
+        return depth == 0 ? kept : self
     }
 
     func getAngleBracketsWithContent() -> String? {

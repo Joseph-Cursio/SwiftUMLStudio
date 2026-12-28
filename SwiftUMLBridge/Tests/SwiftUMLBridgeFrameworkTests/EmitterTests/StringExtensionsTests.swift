@@ -49,6 +49,22 @@ struct StringExtensionsTests {
         #expect(result == "Dictionary")
     }
 
+    @Test("removeAngleBracketsWithContent removes each clause and keeps the name between them", arguments: [
+        ("Outer<Int>.Inner<String>", "Outer.Inner"),
+        ("Outer<[Key: Box<Int>]>.Inner", "Outer.Inner"),
+        ("Outer<(Int) -> Box<Int>>.Inner<() -> Void>", "Outer.Inner"),
+        ("`a<b`.Inner<Int>", "`a<b`.Inner"),
+        ("Unclosed<Int", "Unclosed<Int"),
+        ("Box</* a > b */ Int>", "Box"),
+        ("Box</* a < b */ Int>", "Box"),
+        ("Outer<Int>/* c */.Inner<String>", "Outer.Inner"),
+        ("Outer < Int > . Inner < String >", "Outer.Inner"),
+        ("Outer<Int>\t.Inner<String>", "Outer.Inner"),
+    ])
+    func removeAngleBracketsOfEachPart(name: String, expected: String) {
+        #expect(name.removeAngleBracketsWithContent() == expected)
+    }
+
     // MARK: - getAngleBracketsWithContent
 
     @Test("getAngleBracketsWithContent extracts angle bracket content")

@@ -222,6 +222,23 @@ do not.
   there, as when an `init` sets the value. A computed property starts as the
   one that stores its value. A property with different values in different
   `#if` clauses or files has a start arrow for each.
+- **`deps --types` draws the edges of nested types, and a generic supertype
+  as its type** (#303). `class Child: Base` inside `enum Outer` had no edge,
+  and now has `Outer.Child --> Outer.Base`. `class IntBox: Box<Int>` ended on
+  a `Box<Int>` of its own, apart from `Box` and with no module label, and now
+  ends on `Box`. Mermaid couldn't read a graph with a supertype such as
+  `Box<[String: Int]>` at all. Graphs get bigger, and Studio's dashboard
+  counts the new relationships. `--exclude` matches a nested type by its own
+  name as well as its full one, so `--exclude CodingKeys` hides every
+  `CodingKeys`. As in class diagrams, `--public-only` goes by a nested type's
+  own access level, and a type is named as it is declared: one in
+  `extension Crate`, after `typealias Crate = Outer`, is `Crate.Deep`, and
+  a supertype written `Outer.Deep` stays a box of its own. One in
+  `extension ModA.Outer` is `ModA.Outer.Added`, also for `--exclude`, but
+  with `--package` every spelling ends on that one box.
+- **A supertype that is a member of a generic type keeps its whole name**
+  (#303). Class diagrams ended `class K: Outer<Int>.Inner<String>` on `Outer`,
+  not on `Outer.Inner`.
 - **Class diagrams follow a typealias of a composition to each part** (#327).
   After `typealias Person = Named & Aged`, `struct User: Person` had one
   `inherits` arrow to a `Person` that is no type, and none in SVG. It now has
