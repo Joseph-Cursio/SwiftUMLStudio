@@ -70,6 +70,25 @@ struct NearestDirectoryCostTests {
         #expect(text.contains("Base <|-- Sub1 : inherits"))
     }
 
+    /// Each writer asks of every candidate whether it is in a test folder it does not see (#302).
+    @Test("many writers in the sources among many same-named types of tests")
+    func manyWritersAmongTestTypes() throws {
+        let root = "/Users/someone/Developer/a/rather/long/path/to/the/project"
+        let files: [Fixture.File] = (0..<400).flatMap { index in
+            [
+                ("\(root)/Tests/Dir\(index)Tests/Base.swift", "class Base {}"),
+                ("\(root)/Sources/Dir\(index)/Sub.swift", "import Lib\(index)\nclass Sub\(index): Base {}"),
+            ]
+        }
+        let items = try Fixture.parsed(files)
+        var text = ""
+        let elapsed = cpuSeconds {
+            text = DiagramScript(items: items, configuration: Configuration(format: .plantuml)).text
+        }
+        #expect(elapsed < Self.heavyBound, "\(elapsed)")
+        #expect(!text.contains("<|--"))
+    }
+
     /// 600 directories, each with a chain of typealiases through a type's members, every link in
     /// a sibling of the last's directory, so no two links of a chain share an answer.
     @Test("many alias chains across sibling directories")

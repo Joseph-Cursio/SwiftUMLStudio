@@ -150,6 +150,18 @@ do not.
 
 ### Fixed — Bridge
 
+- **Without `--package`, a class diagram no longer joins source code to a
+  test's type** (#302). A type from a package that wasn't read ended its edges
+  on a test's type of the same name: `extension ASN1ObjectIdentifier` in
+  swift-certificates's `Sources` is of swift-asn1's type, but read together
+  with swift-crypto it was drawn as one of the `ASN1ObjectIdentifier` in
+  swift-crypto's `Tests`. A name written in a `Sources` folder no longer means a
+  type in a package's `Tests` folder, unless its file imports `XCTest`,
+  `Testing`, or a module of the package's own named for a folder the type is
+  in. So `--merge-extensions` no longer adds such an extension's members to the
+  test's box. Nor is a test's typealias followed from there, in sequence and
+  activity diagrams and `deps --types` too. Only SwiftPM's layout is read this way, a
+  `Tests` with a `Sources` beside it that a file was read from.
 - **A PlantUML diagram too big for a web address no longer opens
   planttext.com.** The address holds the whole diagram, and the CLI opened
   one of any length: a class diagram of Vapor makes 31,000 characters. Past

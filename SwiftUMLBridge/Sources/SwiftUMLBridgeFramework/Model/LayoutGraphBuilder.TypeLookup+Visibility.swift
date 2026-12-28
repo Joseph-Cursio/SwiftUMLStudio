@@ -7,7 +7,8 @@ extension LayoutGraphBuilder.TypeLookup {
     /// Whether a name written in `lookup` can mean `declared`, as Swift's access control
     /// allows: a `private` or `fileprivate` type only in its own file, and a type below
     /// `package` only in its own module. A file or module that is unknown on either side is
-    /// taken to be the same; parsed sources always carry a file path.
+    /// taken to be the same; parsed sources always carry a file path. A type of no known module in
+    /// a package's `Tests` is not seen from its or another's `Sources` (`TestFolders`).
     func isVisible(
         _ declared: LayoutGraphBuilder.Declared, from lookup: LayoutGraphBuilder.Scope, depth: Int
     ) -> Bool {
@@ -19,7 +20,9 @@ extension LayoutGraphBuilder.TypeLookup {
         // `access(of:)` only lowers `ownAccess`, so a type its own access already hides needs no
         // lookup of the type its extension extends. That lookup walks every declaration of the
         // name, and doing it for each of many same-named private types was cubic in their number.
-        return declared.ownAccess >= required && access(of: declared, depth: depth) >= required
+        guard declared.ownAccess >= required, access(of: declared, depth: depth) >= required else { return false }
+        guard lookup.module == nil, let file = declared.scope.filePath else { return true }
+        return !testFolders.hide(file, from: lookup)
     }
 
     /// `declared`'s access, capped by the access of the type its enclosing extension extends,
