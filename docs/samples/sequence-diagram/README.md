@@ -1,6 +1,6 @@
 # Sample: Sequence Diagram
 
-`OrderService.placeOrder()` calls three other methods on itself — one synchronous, one awaited (async), one synchronous. Exercises the static call-graph trace and the async/sync arrow distinction.
+`OrderService.placeOrder()` calls three other methods on itself — one synchronous, one awaited (async), one synchronous — and those call a method of `Task` and `print()`. Exercises the static call-graph trace and the async/sync arrow distinction.
 
 ## Run
 
@@ -11,13 +11,15 @@ swiftumlbridge sequence Sources/ --entry OrderService.placeOrder --output consol
 
 ## What you'll see
 
-A single participant `OrderService` with three self-call arrows from `placeOrder`:
+Two participants, `OrderService` and `Task`. `OrderService` has three self-call arrows from `placeOrder`:
 
 | Call | Arrow |
 |---|---|
 | `validate()` | synchronous |
 | `await charge()` | async — distinct arrow (`->>` in PlantUML, `-->>` in Mermaid) |
 | `notify()` | synchronous |
+
+`charge()` also has an async arrow to `Task`, `sleep()`. `notify()` calls `print()`, which no type has, so it is a note, `Unresolved: print()`.
 
 ## Try next
 

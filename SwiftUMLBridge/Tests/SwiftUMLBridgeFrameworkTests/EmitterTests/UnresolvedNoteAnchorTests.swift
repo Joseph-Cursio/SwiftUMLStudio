@@ -108,7 +108,7 @@ struct UnresolvedNoteAnchorTests {
         let messages = lines.filter { $0.contains("->>") }
         switch witness {
         case .depthOne:
-            #expect(messages == ["Screen->>Store.shared: load()"])
+            #expect(messages == ["Screen->>Store: load()"])
 
         case .depthOneControl:
             #expect(messages.isEmpty)

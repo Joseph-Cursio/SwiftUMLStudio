@@ -219,8 +219,8 @@ struct NestedTypeCallsTests {
         enum Shop { struct Order: Sealing { func place() { seal() } } }
         enum Run { static func go() { Shop.Order().place(); Order().other() } }
         """) == [
-            "Run -> Shop.Order", "Run -> Shop.Order.place", "Shop.Order -> Shop.Order.seal", "Order -> Right.call",
-            "Run -> Run.Order", "Run -> Order.other", "Order -> Order.seal",
+            "Run -> Shop.Order.init", "Run -> Shop.Order.place", "Shop.Order -> Shop.Order.seal", "Order -> Right.call",
+            "Run -> Order.init", "Run -> Order.other", "Order -> Order.seal",
         ])
     }
 

@@ -64,12 +64,12 @@ struct AsyncCallsTests {
     }
 
     @Test("An instance is made synchronously, and the property read from it is waited for", arguments: [
-        ("await Task { 1 }.value", "Task"), ("await Task.detached { 1 }.value", "detached"),
-        ("await Task<Int, Never> { 1 }.value", "Task<Int, Never>"), ("await Counter().total", "Counter"),
-        ("await Counter.init().total", "init"), ("await (Task { 1 }).value", "Task"),
-        ("async let x = Task { 1 }.value", "Task"), ("await (Counter() as Counter).total", "Counter"),
-        ("await [Counter()][0].total", "Counter"), ("await [1: Counter()][1]!.total", "Counter"),
-        ("await Counter()[0]", "Counter"), ("await (Counter())!.total", "Counter"),
+        ("await Task { 1 }.value", "init"), ("await Task.detached { 1 }.value", "detached"),
+        ("await Task<Int, Never> { 1 }.value", "init"), ("await Counter().total", "init"),
+        ("await Counter.init().total", "init"), ("await (Task { 1 }).value", "init"),
+        ("async let x = Task { 1 }.value", "init"), ("await (Counter() as Counter).total", "init"),
+        ("await [Counter()][0].total", "init"), ("await [1: Counter()][1]!.total", "init"),
+        ("await Counter()[0]", "init"), ("await (Counter())!.total", "init"),
     ])
     func instances(body: String, name: String) throws {
         #expect(try calls(body) == [name])
@@ -77,7 +77,7 @@ struct AsyncCallsTests {
 
     @Test("An initializer and a method of Task can be asynchronous themselves")
     func awaitedInstance() throws {
-        #expect(try calls("await Counter()") == ["Counter async"])
+        #expect(try calls("await Counter()") == ["init async"])
         #expect(try calls("await Task.yield()") == ["yield async"])
     }
 

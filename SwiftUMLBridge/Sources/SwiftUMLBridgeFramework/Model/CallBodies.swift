@@ -34,7 +34,7 @@ struct CallBodies {
         }
         let found = edge.calleePaths.lazy.compactMap { byWholePath["\($0).\(method)"] }.first ?? []
         // With no overload that fits, the method is another type's, such as a superclass's.
-        if edge.isToSelf, !edge.isImplicitMember {
+        if edge.isToSelf {
             let own = fitting(found, edge)
             if !own.isEmpty { return own }
         }

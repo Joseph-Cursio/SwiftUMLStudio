@@ -3,15 +3,8 @@ import SwiftSyntax
 
 /// Walks a parsed Swift source file and extracts static call edges from function bodies.
 ///
-/// Resolved callee types:
-/// - `self.method()` and `Self.method()` → same type as caller
-/// - `TypeName.method()` (uppercase receiver) and `TypeName().method()` → treat as type name
-/// - `bareMethod()` → same type as caller
-///
-/// Unresolved:
-/// - `variable.method()` (lowercase receiver) → `isUnresolved = true`, `calleeType = nil`
-/// - `TypeName.make().method()`, `TypeName.all[0].method()`, closures or other complex
-///   expressions → `isUnresolved = true`
+/// Which type a call goes to is told in two steps (#336): `callee(of:)` goes by the call and the code around
+/// it, and `ProjectMembers.resolved(_:)` by what all of the sources declare.
 ///
 /// Not calls: an enum case in a pattern, and the condition of an `#if`.
 ///
@@ -38,11 +31,8 @@ final class CallGraphExtractor: TypeStackVisitor {
     private var deferred: [[DeferStmtSyntax]] = []
     /// The file being read, which with a position tells one declaration from every other.
     private var file: URL?
-    /// The name of a type with the typealias that it starts with read
-    /// (`TypeAliasResolver.spelledOut`). The name itself by default.
-    private var spellOut: (String) -> String = \.self
-    /// The type's name as the last call to a type by its name has it, before typealiases are followed.
-    private var writtenCallee = ""
+    /// What the bare names in the file mean.
+    let declarations = LocalDeclarations()
 
     // MARK: - Function declarations (push/pop methodStack)
 
@@ -147,17 +137,23 @@ final class CallGraphExtractor: TypeStackVisitor {
         let closures = closuresPassed(in: passed + [Syntax(node.additionalTrailingClosures)])
 
         let isAsync = awaitedCalls.contains(node.id)
-        var edge = resolveCallee(node: node, callerType: callerType, callerMethod: callerMethod, isAsync: isAsync)
+        let callee = callee(of: node)
+        var edge = CallEdge(
+            callerType: callerType, callerMethod: callerMethod,
+            calleeType: callee.type?.name, calleeMethod: callee.method,
+            isAsync: isAsync, isUnresolved: callee.type == nil
+        )
         edge.callerBody = bodyStack.last
         edge.callerPath = typeStack.joined(separator: ".")
         edge.isAsyncIfDeclared = !onlyAwaitedCalls.contains(node.id) && isCovered(node)
         edge.overload = CalledOverload(of: node)
-        if !edge.isUnresolved {
-            edge.isToSelf = edge.calleeType == callerType && node.calledExpression.isMemberOfTypeAround
-            edge.isImplicitMember = node.firstToken(viewMode: .sourceAccurate)?.tokenKind == .period
-            edge.calleePaths = calleePaths(of: edge)
-            locateCallee(of: &edge, at: node)
-        }
+        edge.file = file
+        edge.typesAround = typesAround
+        edge.target = callee.target
+        edge.isOnType = callee.isOnType
+        edge.isToSelf = callee.type != nil && callee.type == edge.typesAround.first
+        edge.calleePaths = callee.type?.paths ?? []
+        if !edge.isUnresolved { locateCallee(of: &edge, at: node) }
         edges.append(edge)
 
         walkCode(of: closures)
@@ -214,17 +210,6 @@ final class CallGraphExtractor: TypeStackVisitor {
         for statement in deferred.removeLast().reversed() { walk(statement.body) }
     }
 
-    /// The whole names the type that `edge` calls can have. A name is looked up in each type written
-    /// around the call, innermost first. `extension Shop.Order` is one type there, so `Shop`'s other
-    /// types aren't seen in it by their last name alone (#337).
-    private func calleePaths(of edge: CallEdge) -> [String] {
-        guard !edge.isToSelf else { return [spellOut(typeStack.joined(separator: "."))] }
-        guard let name = edge.calleeType else { return [] }
-        let around = typeStack.indices.reversed().map { typeStack[...$0].joined(separator: ".") }
-        // What a typealias stands for isn't looked up from here again.
-        return around.map { "\(spellOut($0)).\(writtenCallee)" } + [name, spellOut(name)]
-    }
-
     /// Which body a resolved call reaches, where the name alone cannot say (#235). A bare call
     /// reaches a function local to a body around it before any member. A call to `self` in a
     /// member of a type local to a body reaches that type's members, and so does a call through
@@ -248,84 +233,6 @@ final class CallGraphExtractor: TypeStackVisitor {
         }
     }
 
-    // MARK: - Resolution
-
-    private func resolveCallee(
-        node: FunctionCallExprSyntax,
-        callerType: String,
-        callerMethod: String,
-        isAsync: Bool
-    ) -> CallEdge {
-        let calledExpr = node.calledExpression
-
-        if let memberAccess = calledExpr.as(MemberAccessExprSyntax.self) {
-            return resolveMemberAccess(
-                memberAccess, callerType: callerType,
-                callerMethod: callerMethod, isAsync: isAsync
-            )
-        }
-        if let declRef = calledExpr.as(DeclReferenceExprSyntax.self) {
-            let methodName = declRef.baseName.canonicalName
-            return CallEdge(
-                callerType: callerType, callerMethod: callerMethod,
-                calleeType: callerType, calleeMethod: methodName,
-                isAsync: isAsync, isUnresolved: false
-            )
-        }
-        // Closure or other complex expression — unresolved
-        let rawDesc = calledExpr.singleLineDescription
-        return CallEdge(
-            callerType: callerType, callerMethod: callerMethod,
-            calleeType: nil, calleeMethod: rawDesc,
-            isAsync: isAsync, isUnresolved: true
-        )
-    }
-
-    private func resolveMemberAccess(
-        _ memberAccess: MemberAccessExprSyntax,
-        callerType: String,
-        callerMethod: String,
-        isAsync: Bool
-    ) -> CallEdge {
-        let methodName = memberAccess.declName.baseName.canonicalName
-        guard let base = memberAccess.base else {
-            return CallEdge(
-                callerType: callerType, callerMethod: callerMethod,
-                calleeType: callerType, calleeMethod: methodName,
-                isAsync: isAsync, isUnresolved: false
-            )
-        }
-        let calleeType = receiverType(of: base, callerType: callerType)
-        return CallEdge(
-            callerType: callerType, callerMethod: callerMethod,
-            calleeType: calleeType, calleeMethod: methodName,
-            isAsync: isAsync, isUnresolved: calleeType == nil
-        )
-    }
-
-    /// The type a call to a member of `base` goes to, or `nil` when `base` is a value whose type
-    /// cannot be told.
-    private func receiverType(of base: ExprSyntax, callerType: String) -> String? {
-        let receiver = base.instantiatedType ?? base
-        // `self.refresh()`, or `self().refresh()` through `callAsFunction`. `Self` is the type
-        // around the call as well (#336).
-        if receiver.isSelf { return callerType }
-        // A type written as the receiver, or as what makes it, is named as an extension of it is
-        // listed: `Foo<Int>.make()`, `Outer<Int>.Inner.make()`, `[Int].make()` and `Foo<Int>().run()`
-        // call into `Foo`, `Outer.Inner`, `Array` and `Foo` (#66). Each name in it reads as Swift
-        // reads it, so `` `Plain`.make() `` calls into `Plain` (#123).
-        //
-        // `Store.shared` is read as a type too. What a call or a subscript gives, as in
-        // `Store.make()` and `Store.all[0]`, is a value, though its text starts the same way (#336).
-        guard let name = receiver.typeReferenceName ?? base.pathFromSelf
-                ?? (base.isMemberPath ? base.singleLineDescription : nil),
-              name.first?.isUppercase == true else { return nil }
-        // `Alias.make()` calls into the aliased type (#125).
-        let written = name.hasPrefix("Self.") ? callerType + name.dropFirst("Self".count) : name
-        writtenCallee = written
-        return resolveTypeName(written)
-    }
-
     // MARK: - Static factory
 
     /// Result of an extraction run
@@ -337,6 +244,8 @@ final class CallGraphExtractor: TypeStackVisitor {
         let bodies: [CallBody]
         /// The names of the types in the file.
         let typeNames: ProjectTypeNames
+        /// What the types in the file have, and the functions outside them.
+        let members: FileMembers
     }
 
     /// Parse `source` and extract all call edges and method definitions. With the project's
@@ -353,9 +262,13 @@ final class CallGraphExtractor: TypeStackVisitor {
             extractor.resolveTypeName = { aliases.resolve($0, in: file, imports: imports) }
             extractor.spellOut = { aliases.spelledOut($0, in: file, imports: imports) }
             extractor.walk(sourceFile)
+            let members = TypeMembersVisitor(file: file)
+            members.resolveTypeName = extractor.resolveTypeName
+            members.spellOut = extractor.spellOut
+            members.walk(sourceFile)
             return ExtractionResult(
                 edges: extractor.edges, methods: Array(extractor.methods).sorted(), bodies: extractor.bodies,
-                typeNames: TypeNamesVisitor.typeNames(in: sourceFile)
+                typeNames: TypeNamesVisitor.typeNames(in: sourceFile), members: members.members
             )
         }
     }

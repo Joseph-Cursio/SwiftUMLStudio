@@ -132,7 +132,7 @@ struct BoundGenericExtensionCallGraphTests {
         ("Foo().run()", "Foo"),
         ("Foo.Bar.make()", "Foo.Bar"),
         ("Foo.Bar().run()", "Foo.Bar"),
-        ("Foo.shared.run()", "Foo.shared"),
+        ("Foo.shared.run()", "Foo"),
         ("self.helper()", "Caller"),
         ("foo?.bar()", nil),
         ("[foo].first()", nil),

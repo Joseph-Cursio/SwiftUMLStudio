@@ -437,9 +437,12 @@ Look for lines beginning with `note right of` that say `Unresolved:`. These repr
 **What gets resolved:**
 - `self.doWork()` → same type
 - `FileCollector().getFiles(...)` → `FileCollector`
+- `FileCollector()` → `FileCollector`, as `init()`
+- `FileManager.default.enumerator(...)` → `FileManager`
 - `bareHelperCall()` → same type
 
 **What is not resolved:**
+- `completion()` and `print()` — a closure and a function outside any type
 - `url.resourceValues(forKeys:)` — `url` is a parameter; type is unknown
 - `fileAttributes.isRegularFile` — property access on a resolved optional chain
 

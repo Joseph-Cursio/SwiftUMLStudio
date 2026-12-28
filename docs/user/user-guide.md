@@ -472,10 +472,16 @@ The extractor analyzes each `FunctionCallExprSyntax` node found in a function bo
 |---|---|
 | `self.method()`, `Self.method()` | Resolved — same type as caller |
 | `TypeName.method()` (uppercase first letter), `TypeName().method()` | Resolved — `TypeName` |
+| `TypeName()` | Resolved — `TypeName`, as `init()` |
+| `TypeName.shared.method()` | Resolved — the type of `shared` |
+| `.make()`, `.failed(1)` | Resolved — the type expected there, if it is written near the call |
 | `bareMethod()` (no receiver) | Resolved — same type as caller |
+| `print()`, `aFunctionOutsideTypes()` | Unresolved — emitted as a note |
 | `variable.method()` (lowercase first letter) | Unresolved — emitted as a note |
 | `TypeName.make().method()`, `TypeName.all[0].method()` | Unresolved — emitted as a note |
-| Closure call or complex expression | Unresolved — emitted as a note |
+| Closure call (`completion()`, `self.onSave()`) or complex expression | Unresolved — emitted as a note |
+
+See [Call resolution](reference.md#call-resolution) for how each is told.
 
 An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`.
 
@@ -1078,7 +1084,7 @@ A few things render differently between PlantUML and Mermaid:
 
 **Macros parsed as their underlying type in class diagrams.** `@Observable`, `@Bindable`, and similar attribute macros expand to their synthesized type (class/struct), not as `source.lang.swift.decl.macro`.
 
-**Sequence diagram: variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved. These calls appear as notes (`Unresolved: doWork()`) and are not expanded further. Only `self.x()`, `Self.x()`, `TypeName.x()`, `TypeName().x()` and bare `x()` calls are resolved.
+**Sequence diagram: variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved. These calls appear as notes (`Unresolved: doWork()`) and are not expanded further. `self.x()`, `Self.x()`, `TypeName.x()`, `TypeName().x()`, `TypeName.shared.x()`, `TypeName()` and bare `x()` calls are resolved, and `.x()` where its type is written near it.
 
 **Sequence diagram: entry point must exist.** If no function matches `TypeName.methodName` exactly in the parsed sources, the diagram is empty.
 

@@ -37,15 +37,17 @@ struct CalledOverload: Sendable, Hashable {
 
 private extension FunctionCallExprSyntax {
     /// Whether it calls a method on a type: `Order.pay(order)`, and `pay(order)` or `self.pay(order)`
-    /// in a static method. A name with an uppercase letter first is a type's, as it is for the receiver.
+    /// in a static method. `Store.shared` is a value.
     var isOnType: Bool {
         guard let member = calledExpression.as(MemberAccessExprSyntax.self) else { return isInStaticMethod }
         guard let base = member.base, !base.is(FunctionCallExprSyntax.self) else { return false }
-        let name = (base.typeReferenceName ?? base.trimmedDescription).drop { $0 == "`" }
-        return name.first?.isUppercase == true || name == "self" && isInStaticMethod
+        return base.typeReferenceName != nil || base.isSelf && isInStaticMethod
     }
+}
 
-    private var isInStaticMethod: Bool {
+extension SyntaxProtocol {
+    /// Whether `self` is the type here, and not a value of it.
+    var isInStaticMethod: Bool {
         var node = parent
         while let current = node, !current.isProtocol(DeclGroupSyntax.self) {
             if current.as(FunctionDeclSyntax.self)?.modifiers.isStatic == true { return true }

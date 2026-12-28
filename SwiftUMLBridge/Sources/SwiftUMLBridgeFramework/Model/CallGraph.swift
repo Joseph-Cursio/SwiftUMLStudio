@@ -10,14 +10,23 @@ public struct CallGraph: Sendable {
     /// The names of types that no closure can be passed for (`ProjectTypeNames.closureless(in:)`).
     let closureless: Set<String>
 
+    /// What the sources declare, which tells the type that some calls go to.
+    let members: ProjectMembers
+
     public init(edges: [CallEdge]) {
         self.init(edges: edges, bodies: [])
     }
 
-    init(edges: [CallEdge], bodies: [CallBody], closureless: Set<String> = []) {
+    init(
+        edges: [CallEdge],
+        bodies: [CallBody],
+        closureless: Set<String> = [],
+        members: ProjectMembers = ProjectMembers()
+    ) {
         self.edges = edges
         self.bodies = bodies
         self.closureless = closureless
+        self.members = members
     }
 
     /// The edges reachable from the given entry point, in the order the calls run: those of a method
@@ -45,7 +54,8 @@ public struct CallGraph: Sendable {
 
     /// The edges reachable from `entry`, each followed into the bodies its call can reach
     /// (`CallBodies.reached(by:)`), not every body filed under the name it calls. Each is
-    /// asynchronous or not as `CallBodies.declared(_:)` says.
+    /// asynchronous or not as `CallBodies.declared(_:)` says, and goes to the type that
+    /// `ProjectMembers.resolved(_:)` says.
     ///
     /// A type is named as the call that the method is followed from names it, so the calls in
     /// `extension Shop.Order` come from `Order` if `Order`'s own body calls into it (#337).
@@ -57,7 +67,8 @@ public struct CallGraph: Sendable {
         let index = CallBodies(bodies, closureless: closureless)
         var reachedAs = [entry.identifier: (name: entry.type, path: entry.path)]
         return inRunningOrder(from: entry.identifier, maxDepth: maxDepth) { caller in
-            (written[caller] ?? []).map { edge in
+            (written[caller] ?? []).map { call in
+                let edge = members.resolved(call)
                 var drawn = edge.isAsyncIfDeclared ? index.declared(edge) : edge
                 // Not the calls of a type local to the method, which has a name of its own.
                 if let type = reachedAs[caller], type.path == edge.callerPath {

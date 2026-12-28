@@ -27,6 +27,9 @@ final class MemberDeclarations: SyntaxVisitor {
         walk(member)
     }
 
+    /// Whether any part of the member declares `name`.
+    func declares(_ name: Identifier) -> Bool { declarations[name.name] != nil }
+
     func declaration(of name: Identifier, at node: Syntax) -> Syntax? {
         guard let all = declarations[name.name], let first = all.first else { return nil }
         if all.count == 1, first.isParameter {
