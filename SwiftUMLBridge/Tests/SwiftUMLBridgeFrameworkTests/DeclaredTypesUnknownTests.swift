@@ -147,6 +147,28 @@ struct DeclaredTypesUnknownTests {
         #expect(machines("enum State { case one, two }; \(job)") == ["Job.State: one, two"])
     }
 
+    /// Neither `make()` nor what is inherited says what the property's type is.
+    @Test("a property without a readable type may have the enum that a variable elsewhere names", arguments: [
+        "var state = make(); var text: String { let state: State = self.state; return state.name }",
+        "lazy var state = { State.one }(); var next: State { let state: State; state = .one; return state }",
+        "var state = make(); lazy var show = { let state: State = .one; print(state) }",
+        "override init() { let state: State = .one; print(state); super.init() }",
+        // What is written with the property goes first.
+        "var state = State.start; init() { let state = Other.big; print(state) }",
+    ])
+    func variableElsewhere(members: String) {
+        let types = "enum State { case one, two; static let start = State.one }; enum Other { case big, small }"
+        #expect(machines("\(types); class Job: Base { \(members); \(Self.function) }") == ["Job.State: one, two"])
+    }
+
+    @Test("an enum that a variable's value names gives medium confidence")
+    func inferredFromVariable() {
+        let source = "enum State { case one, two }; class Job { var state = make(); "
+            + "init() { let state = State.two; self.state = state }; "
+            + "func go() { switch state { case .one: state = .two; case .two: state = .one } } }"
+        #expect(StateMachineExtractor.extract(from: source).map(\.confidence) == [.medium])
+    }
+
     @Test("one function that is in doubt doesn't change the enum of the others")
     func certainFirst() {
         let nested = "lazy var cancel = { let state = self.state; func reset() { self.state = .one }; reset() }"
@@ -163,15 +185,15 @@ struct DeclaredTypesUnknownTests {
         ("\(machine); init() { \(optional) }", ["Job.State: one, two"]),
         ("let state: State; init() { \(optional) }", []),
         ("var state: State = .one; var next: Int { \(optional); return 1 }", []),
-        ("\(machine); init() { \(scan) }", ["Job.Scan: key, value", "Job.State: one, two"]),
-        ("var state = 0; init() { \(scan) }", ["Job.Scan: key, value"]),
-        ("var state: Int; init() { \(scan) }", ["Job.Scan: key, value"]),
-        ("var state: Text; init() { \(scan) }", ["Job.Scan: key, value"]),
+        ("\(machine); init() { \(scan) }", ["Job.State: one, two"]),
+        ("var state = 0; init() { \(scan) }", []),
+        ("var state: Int; init() { \(scan) }", []),
+        ("var state: Text; init() { \(scan) }", []),
         ("let state: State; init() { self.state = .one; func go() { self.state = .two } }", ["Job.State: one, two"]),
     ]
 
-    /// A function in an initializer can mean the initializer's variable, so it's read as before.
-    @Test("a function inside an initializer or accessor may mean a variable of that", arguments: nestedFunctionSources)
+    /// A function in an initializer can mean the initializer's variable, which isn't a property (#308).
+    @Test("a function inside an initializer or accessor can mean a variable of that", arguments: nestedFunctionSources)
     func nestedFunction(body: String, expected: [String]) {
         let types = "enum State { case one, two }; enum Scan { case key, value }; struct Text {}"
         #expect(machines("\(types)\nclass Job { \(body) }") == expected)

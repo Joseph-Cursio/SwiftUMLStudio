@@ -1,7 +1,7 @@
 import Foundation
 import SwiftSyntax
 
-/// A property that a function of a type assigns, but that the function's file doesn't tell all of.
+/// A property that code of a type assigns, but that the code's file doesn't tell all of.
 struct StateMachineOpenProperty: Equatable {
     /// The type that has it, as the file writes it.
     let host: DeclaredTypes.Path
@@ -23,7 +23,7 @@ private struct ObservedTransition {
 /// Walks a parsed Swift source file and extracts candidate state machines.
 ///
 /// Heuristic (M1): an enum used as a state property on a host type (class/struct/actor), with
-/// `self.prop = .case` assignments in its functions. Each is a transition from the state that a
+/// `self.prop = .case` assignments in its members. Each is a transition from the state that a
 /// `switch self.prop` shows the property is in just before: the branch's case, or the one assigned
 /// since. What becomes of one with no such state is up to `StateMachineAssignments`. Enums with
 /// associated values on any case are rejected.
@@ -41,7 +41,8 @@ final class StateMachineExtractor: PropertyStatesVisitor {
 
     // MARK: - Walk state
 
-    private var funcStack: [String] = []
+    /// The members and functions around the node being visited.
+    private var triggers: [StateMachineAssignments.Trigger] = []
 
     /// The states at each value of the assignments being walked. In `phase = switch phase { … }`, each
     /// value has the state of its `case`.
@@ -66,12 +67,26 @@ final class StateMachineExtractor: PropertyStatesVisitor {
     /// Whether `target` is a local variable that has nothing to do with the property with its name.
     private func isUnrelatedLocal(_ target: ExprSyntax) -> Bool {
         guard let reference = target.as(DeclReferenceExprSyntax.self),
-              let member = sequence(first: Syntax(reference), next: \.parent)
-                  .first(where: { $0.is(MemberBlockItemSyntax.self) }) else { return false }
+              let locals = localVariables(around: reference) else { return false }
+        return locals.isOnlyLocal(reference, by: localDeclarations) || locals.isUnrelated(reference)
+    }
+
+    private func localVariables(around reference: DeclReferenceExprSyntax) -> LocalVariables? {
+        guard let member = sequence(first: Syntax(reference), next: \.parent)
+            .first(where: { $0.is(MemberBlockItemSyntax.self) }) else { return nil }
         let locals = localVariables[member.id]
             ?? LocalVariables(in: member, redeclaredPrints: declarations.redeclaredPrints)
         localVariables[member.id] = locals
-        return locals.isUnrelated(reference)
+        return locals
+    }
+
+    /// In `let phase = item.phase; switch phase { … }`, the switch says nothing of the property.
+    override func isUnrelated(_ subject: ExprSyntax) -> Bool {
+        if super.isUnrelated(subject) { return true }
+        guard let reference = subject.as(DeclReferenceExprSyntax.self),
+              let locals = localVariables(around: reference),
+              locals.isOnlyLocal(reference, by: localDeclarations) else { return false }
+        return localDeclarations.declaration(of: reference)?.isCopyOfProperty != true
     }
 
     /// Whether `value` is `property`, as it is after `target =`. In `self.phase = phase`, the value can be a
@@ -82,15 +97,52 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             == target.as(DeclReferenceExprSyntax.self).flatMap(localDeclarations.declaration)
     }
 
-    // MARK: - Function declarations
+    // MARK: - Members
 
     override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind {
-        funcStack.append(node.name.canonicalName)
+        triggers.append(StateMachineAssignments.Trigger(name: node.name.canonicalName, isCalled: true))
         return super.visit(node)
     }
     override func visitPost(_ node: FunctionDeclSyntax) {
-        funcStack.removeLast()
+        triggers.removeLast()
         super.visitPost(node)
+    }
+
+    override func visit(_ node: InitializerDeclSyntax) -> SyntaxVisitorContinueKind {
+        triggers.append(StateMachineAssignments.Trigger(name: "init", isCalled: true))
+        return super.visit(node)
+    }
+    override func visitPost(_ node: InitializerDeclSyntax) {
+        triggers.removeLast()
+        super.visitPost(node)
+    }
+
+    override func visit(_ node: DeinitializerDeclSyntax) -> SyntaxVisitorContinueKind {
+        triggers.append(StateMachineAssignments.Trigger(name: "deinit", isCalled: false))
+        return super.visit(node)
+    }
+    override func visitPost(_ node: DeinitializerDeclSyntax) {
+        triggers.removeLast()
+        super.visitPost(node)
+    }
+
+    override func visit(_: SubscriptDeclSyntax) -> SyntaxVisitorContinueKind {
+        triggers.append(StateMachineAssignments.Trigger(name: "subscript", isCalled: false))
+        return .visitChildren
+    }
+    override func visitPost(_: SubscriptDeclSyntax) { triggers.removeLast() }
+
+    /// The code of a property: its accessors and observers, and the closures in its value.
+    override func visit(_ node: PatternBindingSyntax) -> SyntaxVisitorContinueKind {
+        if node.isOfMember {
+            let name = node.pattern.as(IdentifierPatternSyntax.self)?.identifier.canonicalName
+            let trigger = name ?? node.pattern.singleLineDescription
+            triggers.append(StateMachineAssignments.Trigger(name: trigger, isCalled: false))
+        }
+        return .visitChildren
+    }
+    override func visitPost(_ node: PatternBindingSyntax) {
+        if node.isOfMember { triggers.removeLast() }
     }
 
     // MARK: - Assignment detection
@@ -112,7 +164,7 @@ final class StateMachineExtractor: PropertyStatesVisitor {
     }
 
     override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
-        guard let host = declarations.types.path(around: node), let funcName = funcStack.last else {
+        guard let host = declarations.types.path(around: node), let trigger = triggers.last else {
             return .visitChildren
         }
         let elements = Array(node.elements)
@@ -129,19 +181,22 @@ final class StateMachineExtractor: PropertyStatesVisitor {
             guard let propertyName = target.ownPropertyName else { continue }
             let property = declarations.property(propertyName, seenFrom: node)
             if property != nil, isUnrelatedLocal(target) { continue }
-            leaveOpen(propertyName, in: host, assigned: values, as: property)
-            if let property { assign(values, to: property, as: target, in: host, by: funcName) }
+            let isFirstState = node.isDirectlyInInitializer
+            if !isFirstState { leaveOpen(propertyName, in: host, assigned: values, as: property) }
+            if let property {
+                assign(values, to: property, as: target, in: host, by: isFirstState ? nil : trigger)
+            }
         }
         return .skipChildren
     }
 
-    /// Records a transition for each of `values` that is a case.
+    /// Records a transition for each of `values` that is a case, unless there is no `trigger`.
     private func assign(
         _ values: [ExprSyntax?],
         to property: StateMachinePropertyInfo,
         as target: ExprSyntax,
         in host: DeclaredTypes.Path,
-        by trigger: String
+        by trigger: StateMachineAssignments.Trigger?
     ) {
         var assigned: [PropertyState] = []
         for value in values {
@@ -156,6 +211,7 @@ final class StateMachineExtractor: PropertyStatesVisitor {
                 continue
             }
             assigned.append(PropertyState(caseName: name))
+            guard let trigger else { continue }
             observedTransitions.append(ObservedTransition(
                 host: host,
                 property: property,
@@ -254,4 +310,9 @@ final class StateMachineExtractor: PropertyStatesVisitor {
         }
         return (found, extractor.openProperties + certain)
     }
+}
+
+private extension PatternBindingSyntax {
+    /// Whether it declares a member of a type, and not a variable.
+    var isOfMember: Bool { parent?.parent?.parent?.is(MemberBlockItemSyntax.self) == true }
 }

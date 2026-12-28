@@ -1,14 +1,14 @@
 # Living documentation of what `swiftumlbridge state` detects, run as tests by SwiftUMLBridgeSpecs: see Specs/README.md.
 
 Feature: A state machine is an enum property and the code that assigns it
-  swiftumlbridge state looks for an enum, a type with a property of that enum, and functions of that type that assign
-  the property one of the enum's cases. Each such pair is a candidate, called HostType.EnumType. The enum's cases are
+  swiftumlbridge state looks for an enum, a type with a property of that enum, and code of that type that assigns the
+  property one of the enum's cases. Each such pair is a candidate, called HostType.EnumType. The enum's cases are
   its states, and the assignments are its transitions. HostType is the type's own name, without any type around it.
 
   It reads the source without compiling it, so it goes by how the code is written. A candidate's confidence says how
   much of the machine the code spells out.
 
-  Rule: A candidate is an enum, a property of that type, and a function that assigns the property
+  Rule: A candidate is an enum, a property of that type, and code that assigns the property
 
     # The sample in docs/samples/state-machine.
     Scenario: A traffic light
@@ -172,11 +172,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | Assigning it in an initializer | init() { phase = .running }                                              |
         | Assigning a local variable     | func preview() { var next: Phase = .idle; next = .running; print(next) } |
 
-    # Only assignments inside a func are read, though SwiftUI often assigns a @State property in a closure in body. A
-    # type that also assigns the property in a func is a candidate, but without these transitions.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/308
-    @undecided
-    Scenario Outline: Assigning the property in <place> doesn't make a candidate
+    Scenario Outline: Assigning the property in <place> counts, with <trigger> as the trigger
       Given the Swift source:
         """swift
         enum Phase { case idle, running }
@@ -185,12 +181,102 @@ Feature: A state machine is an enum property and the code that assigns it
             <code>
         }
         """
+      Then the candidate JobView.Phase has low confidence
+      And its transitions are:
+        | from | to      | trigger   |
+        | *    | running | <trigger> |
+
+      Examples:
+        | place                            | trigger   | code                                                                                |
+        | a closure in a computed property | body      | var body: some View { Button("Start") { phase = .running } }                        |
+        | a closure that a property holds  | start     | lazy var start = { self.phase = .running }                                          |
+        | a property observer              | isOn      | @State private var isOn = false { didSet { phase = .running } }                     |
+        | a setter                         | isOn      | var isOn: Bool { get { phase == .running } nonmutating set { phase = .running } }   |
+        | a subscript                      | subscript | subscript(index: Int) -> Int { get { index } nonmutating set { phase = .running } } |
+        | a closure in an initializer      | init      | init(center: Center) { center.onStart { phase = .running } }                        |
+
+    # Such code mostly works out a value to show or return.
+    Scenario Outline: A local variable in <place> doesn't make a candidate
+      Given the Swift source:
+        """swift
+        enum Tone { case plain, alert }
+        struct Item {
+            var isLate = false
+            var tone: Tone = .plain
+            <code>
+        }
+        """
       Then there are no candidates
 
       Examples:
-        | place                            | code                                                            |
-        | a closure in a computed property | var body: some View { Button("Start") { phase = .running } }    |
-        | a property observer              | @State private var isOn = false { didSet { phase = .running } } |
+        | place               | code                                                                                             |
+        | a computed property | var tint: Tone { var tone = Tone.plain; if isLate { tone = .alert }; return tone }               |
+        | a closure           | var body: some View { Row { var tone = tone; if isLate { tone = .alert }; return Text(tone) } }  |
+
+    Scenario: A local variable in a closure counts if it is handed on to the property
+      Given the Swift source:
+        """swift
+        enum Tone { case plain, alert }
+        struct ItemView: View {
+            @State private var tone: Tone = .plain
+            var body: some View {
+                Button("Alert") {
+                    var tone = tone
+                    if isLate { tone = .alert }
+                    self.tone = tone
+                }
+            }
+        }
+        """
+      Then the candidate ItemView.Tone has low confidence
+      And its transitions are:
+        | from | to    | trigger |
+        | *    | alert | body    |
+
+    # The closures of a view's body often say which state they are shown in.
+    Scenario: A switch over the property in a SwiftUI body gives the source
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running, done }
+        struct JobView: View {
+            @State private var phase: Phase = .idle
+            var body: some View {
+                switch phase {
+                case .idle: Button("Start") { phase = .running }
+                case .running: ProgressView().onAppear { finish() }
+                case .done: Button("Again") { phase = .idle }
+                }
+            }
+            func finish() { phase = .done }
+        }
+        """
+      Then the candidates are:
+        | candidate     | confidence | note                                                                                              |
+        | JobView.Phase | high       | The diagram leaves out a transition, as the state it starts from is unknown: to done in finish(). |
+      And the candidate JobView.Phase has high confidence
+      And its transitions are:
+        | from | to      | trigger |
+        | idle | running | body    |
+        | done | idle    | body    |
+
+    Scenario: A note names a property that is a trigger without parentheses
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, running }
+        struct JobView: View {
+            @State private var phase: Phase = .idle
+            var body: some View { Button("Stop") { phase = .idle } }
+            func start() {
+                switch phase {
+                case .idle: phase = .running
+                case .running: break
+                }
+            }
+        }
+        """
+      Then the candidates are:
+        | candidate     | confidence | note                                                                                          |
+        | JobView.Phase | high       | The diagram leaves out a transition, as the state it starts from is unknown: to idle in body. |
 
     Scenario Outline: Assigning a case through <what> counts
       Given the Swift source:
@@ -681,7 +767,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | candidate | confidence | note |
         | Job.Phase | high       |      |
 
-  Rule: A transition goes from the switch's case to the case assigned, and its trigger is the function
+  Rule: A transition goes from the switch's case to the case assigned, and its trigger is the function or property it is in
 
     Scenario: A where clause is the transition's guard, on one line
       Given the Swift source:
@@ -1813,7 +1899,7 @@ Feature: A state machine is an enum property and the code that assigns it
         | idle    | running | start   |
         | running | done    | finish  |
 
-  Rule: An enum, a property and the functions that assign it are matched across files
+  Rule: An enum, a property and the code that assigns it are matched across files
 
     Scenario: An enum in another file than the property
       Given the Swift file "Phase.swift":

@@ -29,7 +29,7 @@ The files are read at the first of these steps, by `StateMachineGenerator().find
 | `Then there are no candidates` | Nothing was found. | The list is empty. |
 | `Then the candidate {word} has {word} confidence` | There is one candidate called that, with `high`, `medium` or `low` confidence. It is the one `its` means in the steps after. | `confidence` of the candidate with that `identifier`. |
 | `Then its states are:` and a table of `state`, `initial` and `final` | Every state, in the order of the enum's cases. **initial** and **final** are `yes` or empty. | `states`. |
-| `Then its transitions are:` and a table of `from`, `to`, `trigger` and `guard` | Every transition, in the order of the source. **from** is `*` when the state it starts from is unknown, which a diagram draws as `[*]`, **trigger** is the function it is in, and **guard** is its `where` clause. The guard column can be left out only when no transition has a guard. | `transitions`. |
+| `Then its transitions are:` and a table of `from`, `to`, `trigger` and `guard` | Every transition, in the order of the source. **from** is `*` when the state it starts from is unknown, which a diagram draws as `[*]`, **trigger** is the function it is in, or else the property, or `init`, `deinit` or `subscript`, without the `()` that a diagram adds to a function and `init`, and **guard** is its `where` clause. The guard column can be left out only when no transition has a guard. | `transitions`. |
 
 ## Class diagrams
 

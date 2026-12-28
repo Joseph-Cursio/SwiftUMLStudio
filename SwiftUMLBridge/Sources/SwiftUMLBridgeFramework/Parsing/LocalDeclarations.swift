@@ -25,6 +25,7 @@ final class LocalDeclarations {
         while let capture = found?.as(ClosureCaptureSyntax.self), capture.initializer == nil {
             found = capture.closureAround?.parent.flatMap { declaration(of: name, at: $0) }
         }
+        if let found, found.is(AccessorParametersSyntax.self) || found.is(AccessorDeclSyntax.self) { return true }
         if let parameter = found?.as(FunctionParameterSyntax.self) { return !parameter.type.isInout }
         if let type = found?.as(ClosureParameterSyntax.self)?.type { return !type.isInout }
         guard let found, found.isParameter else { return false }
@@ -33,12 +34,21 @@ final class LocalDeclarations {
         return !isChanged
     }
 
+    /// Whether the member that `node` is in has so many names that no more are looked up.
+    func hasGivenUp(around node: some SyntaxProtocol) -> Bool {
+        declarations(around: Syntax(node))?.hasGivenUp == true
+    }
+
     private func declaration(of name: Identifier, at node: Syntax) -> Syntax? {
+        declarations(around: node)?.declaration(of: name, at: node)
+    }
+
+    private func declarations(around node: Syntax) -> MemberDeclarations? {
         guard let member = sequence(first: node, next: \.parent)
             .first(where: { $0.is(MemberBlockItemSyntax.self) }) else { return nil }
         let declarations = members[member.id] ?? MemberDeclarations(in: member)
         members[member.id] = declarations
-        return declarations.declaration(of: name, at: node)
+        return declarations
     }
 
     /// Whether the closure that has `parameter` assigns to it. Then it is `inout`.
@@ -48,6 +58,36 @@ final class LocalDeclarations {
                   reference.isAssigned else { return false }
             return declaration(of: reference) == parameter
         } == true
+    }
+}
+
+extension SyntaxProtocol {
+    /// Whether this is the pattern of a variable that starts with the value of the property with its name:
+    /// `let phase = self.phase`, or `if let phase`.
+    var isCopyOfProperty: Bool {
+        guard let name = self.as(IdentifierPatternSyntax.self)?.identifier.canonicalName else { return false }
+        if let binding = parent?.as(OptionalBindingConditionSyntax.self) {
+            return binding.initializer.map { $0.value.unwrapped.ownPropertyName == name } ?? true
+        }
+        return parent?.as(PatternBindingSyntax.self)?.initializer?.value.unwrapped.ownPropertyName == name
+    }
+
+    /// Whether this runs as part of an initializer, which sets the first state. A closure in one runs later.
+    var isDirectlyInInitializer: Bool {
+        for ancestor in sequence(first: Syntax(self), next: \.parent) {
+            switch ancestor.kind {
+            case .initializerDecl: return true
+
+            // `var phase: Phase { init { … } get { … } }` has code that only an initializer runs.
+            case .accessorDecl:
+                return ancestor.as(AccessorDeclSyntax.self)?.accessorSpecifier.tokenKind == .keyword(.`init`)
+
+            case .closureExpr, .functionDecl, .accessorBlock, .memberBlockItem: return false
+
+            default: continue
+            }
+        }
+        return false
     }
 }
 

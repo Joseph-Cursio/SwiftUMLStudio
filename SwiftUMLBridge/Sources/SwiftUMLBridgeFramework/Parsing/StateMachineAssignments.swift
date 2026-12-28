@@ -1,10 +1,24 @@
 /// The assignments to one property that can hold a state, as one or more files have them.
 struct StateMachineAssignments {
+    /// The member that code is in.
+    struct Trigger {
+        let name: String
+        /// Whether it is a function, and not a property that has code.
+        let isCalled: Bool
+    }
+
     struct Assignment {
         let toState: String
-        let trigger: String
+        let trigger: Trigger
         /// The enum cases the property can be in just before. Empty if they are unknown.
         let sources: [PropertyState]
+
+        func transition(from source: String, guardText: String? = nil) -> StateTransition {
+            StateTransition(
+                from: source, toState: toState, trigger: trigger.name, guardText: guardText,
+                isTriggerCalled: trigger.isCalled
+            )
+        }
     }
 
     /// The names of the types around the property, and its type's own.
@@ -33,18 +47,13 @@ struct StateMachineAssignments {
     /// Each is a transition from the state that a `switch` shows the property is in just before. If only some
     /// have one, a note names the others. If none has, all are from an unknown state and the confidence is low.
     var candidate: StateMachineCandidate {
-        let known: [StateTransition] = assignments.flatMap { assignment in
-            sources(of: assignment).map { source in
-                StateTransition(
-                    from: source.caseName, toState: assignment.toState,
-                    trigger: assignment.trigger, guardText: source.guardText
-                )
-            }
+        let known = assignments.flatMap { assignment in
+            sources(of: assignment).map { assignment.transition(from: $0.caseName, guardText: $0.guardText) }
         }
         // The same assignment in both branches of an `if`, or in each clause of an `#if`, is one
         // transition (#135).
         let unknown = assignments.filter { sources(of: $0).isEmpty }
-            .map { StateTransition(from: "*", toState: $0.toState, trigger: $0.trigger) }
+            .map { $0.transition(from: "*") }
         let confidence: DetectionConfidence
         var notes: [String] = []
         if known.isEmpty {

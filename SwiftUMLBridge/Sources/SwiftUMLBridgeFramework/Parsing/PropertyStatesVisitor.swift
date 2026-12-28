@@ -40,6 +40,9 @@ class PropertyStatesVisitor: SyntaxVisitor {
     /// The enum case that `expr` names, as a value of `property`. Nil if it can't be read.
     func enumCase(from _: ExprSyntax, for _: String) -> String? { nil }
 
+    /// Whether `subject`, which a switch is over, has nothing to do with the property with its name.
+    func isUnrelated(_ subject: ExprSyntax) -> Bool { localDeclarations.isValueParameter(subject) }
+
     // MARK: - Bodies
 
     private func enterBody() -> SyntaxVisitorContinueKind {
@@ -151,7 +154,7 @@ class PropertyStatesVisitor: SyntaxVisitor {
     override func visit(_ node: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
         walk(node.subject)
         let atStart = states
-        let property = localDeclarations.isValueParameter(node.subject) ? nil : node.subject.ownPropertyName
+        let property = isUnrelated(node.subject) ? nil : node.subject.ownPropertyName
         body.exits.append(PropertyPaths.Exit(switchCount: body.switches.count))
         body.switches.append(PropertyPaths.Switch(property: property, atStart: atStart))
         walk(node.cases)

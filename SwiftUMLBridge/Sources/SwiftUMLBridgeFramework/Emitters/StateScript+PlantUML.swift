@@ -33,9 +33,7 @@ extension StateScript {
 
     static func transitionLabel(_ transition: StateTransition) -> String {
         var parts: [String] = []
-        if let trigger = transition.trigger, !trigger.isEmpty {
-            parts.append("\(trigger)()")
-        }
+        if let trigger = transition.triggerText { parts.append(trigger) }
         if let guardText = transition.guardText, !guardText.isEmpty {
             parts.append("[\(guardText)]")
         }

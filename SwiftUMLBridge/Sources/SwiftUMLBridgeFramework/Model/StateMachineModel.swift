@@ -14,18 +14,36 @@ public struct StateMachineState: Sendable, Hashable {
     }
 }
 
-/// A transition between two states, triggered by a method on the host type.
+/// A transition between two states, triggered by a member of the host type.
 public struct StateTransition: Sendable, Hashable {
     public let from: String
     public let toState: String
+    /// The function that assigns the state. For code outside one, the name of the property that has it, such
+    /// as `body`, or `init`, `deinit` or `subscript`.
     public let trigger: String?
     public let guardText: String?
+    /// Whether the trigger is called as a function is, and so is shown with `()` after it: `start()` or
+    /// `init()`, but `body`.
+    public let isTriggerCalled: Bool
 
-    public init(from: String, toState: String, trigger: String? = nil, guardText: String? = nil) {
+    /// How a diagram or a text shows the trigger. Nil if there is none.
+    var triggerText: String? {
+        guard let trigger, !trigger.isEmpty else { return nil }
+        return isTriggerCalled ? "\(trigger)()" : trigger
+    }
+
+    public init(
+        from: String,
+        toState: String,
+        trigger: String? = nil,
+        guardText: String? = nil,
+        isTriggerCalled: Bool = true
+    ) {
         self.from = from
         self.toState = toState
         self.trigger = trigger
         self.guardText = guardText
+        self.isTriggerCalled = isTriggerCalled
     }
 }
 

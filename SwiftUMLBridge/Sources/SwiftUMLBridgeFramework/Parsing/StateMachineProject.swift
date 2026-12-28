@@ -1,8 +1,8 @@
 import Foundation
 import SwiftSyntax
 
-/// Finds the state machines of a project, whose enum, property and functions may each be in a file of their
-/// own (#320).
+/// Finds the state machines of a project, whose enum, property and code that assigns it may each be in a file
+/// of their own (#320).
 ///
 /// Each file is read on its own first, and leaves only outlines of what it declares. Then those with an
 /// assignment to a property they can't tell the enum of are read again, each with the outlines of the types
