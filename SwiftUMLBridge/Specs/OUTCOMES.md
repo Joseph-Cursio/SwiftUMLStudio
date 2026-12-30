@@ -78,7 +78,6 @@ For the Mac app, the first question is [where people can get it](https://github.
 - **Works:** all 62 entities and 542 attributes of WordPress-iOS's Core Data model are right.
 - **Mismatches:**
   - Core Data: a many-to-many [is drawn as one-to-many, and a one-to-one as many-to-one](https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/381). That is 18 of that model's 47 relationships, and 17 more say "exactly one" where there may be none.
-  - SwiftData: some [attributes](https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/340) and [relationships](https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/341) are missing, and [others are doubled](https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/341).
   - GRDB: a record that [conforms in an extension](https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/379) isn't found, as in GRDB's own demo app, and computed properties are drawn as columns.
   - SQLite.swift: [foreign keys](https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/380) are never drawn, and tables written as plain constants aren't found.
 - **Not met:** `er` on a project's folder [doesn't find its Core Data model](https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/378), and says that there is none.

@@ -756,7 +756,7 @@ Point `er` at a directory of SwiftData `@Model` classes:
 swiftumlbridge er Sources/MyApp/Models/ --output consoleOnly
 ```
 
-The output is a PlantUML `@startuml` block with one `entity` per `@Model` class, plus crow's-foot connectors between entities that have a `@Relationship`-annotated property:
+The output is a PlantUML `@startuml` block with one `entity` per `@Model` class, plus a crow's-foot connector for each relationship: a property whose type is a `@Model` class, drawn once together with its inverse:
 
 ```
 entity "Author" {
@@ -791,7 +791,7 @@ swiftumlbridge er \
   --output consoleOnly
 ```
 
-The ER model is merged across the two stacks: SwiftData entities, Core Data entities, GRDB record types, and SQLite.swift tables all appear as boxes in the same diagram, with order-independent deduplication so a relationship rediscovered from a follow-up extractor doesn't render twice.
+The ER model is merged across the two stacks: SwiftData entities, Core Data entities, GRDB record types, and SQLite.swift tables all appear as boxes in the same diagram, and a relationship that two of them declare is drawn once.
 
 For Core Data bundles, the `.xccurrentversion` plist selects the active version, and each entity's `parentEntity` becomes an explicit "is a" edge rather than being silently flattened.
 

@@ -1,6 +1,6 @@
 # Sample: ER Diagram
 
-Minimal SwiftData schema: `Author` ↔ `Book` with a one-to-many relationship. The `@Relationship` macro annotates the `books` array on `Author` with the inverse keypath, and the `author` property on `Book` is optional (one-to-one back-reference).
+Minimal SwiftData schema: `Author` ↔ `Book` with a one-to-many relationship. The `@Relationship` macro annotates the `books` array on `Author` with the inverse keypath, and the `author` property on `Book` is optional.
 
 ## Run
 
@@ -13,8 +13,8 @@ swiftumlbridge er Sources/ --output consoleOnly
 
 Two entities — `Author` and `Book` — connected by a crow's-foot relationship:
 
-- `Author "1" -- "0..*" Book` (one author has many books)
-- The `Book.author` property is optional, so the back-reference is `0..1`.
+- `Author |o--o{ Book : books`: an author has any number of books, and a book has one author or none, as `Book.author` is optional.
+- `Book.author` is the inverse of `books`, so it has no line of its own.
 
 In PlantUML, each entity renders as an `entity` block with its attributes. In Mermaid, each renders as an `erDiagram` entity.
 

@@ -185,8 +185,7 @@ struct ERStateImportCanonicalNameTests {
     func ownerAndPetDiagram() {
         let expected = """
         erDiagram
-            Owner ||--o{ Pet : pets
-            Pet }o--o| Owner : owner
+            Owner |o--o{ Pet : pets
             Owner {
             }
             Pet {

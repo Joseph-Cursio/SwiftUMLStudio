@@ -250,24 +250,18 @@ struct ERModelExtractorTests {
 
     // MARK: - Type unwrapping
 
-    @Test("unwrapRelationshipType handles Array<T> syntax")
-    func unwrapArrayGeneric() {
-        let (type, cardinality) = ERModelExtractor.unwrapRelationshipType("Array<Book>")
-        #expect(type == "Book")
-        #expect(cardinality == .zeroOrMany)
-    }
-
-    @Test("unwrapRelationshipType handles Set<T>")
-    func unwrapSetGeneric() {
-        let (type, cardinality) = ERModelExtractor.unwrapRelationshipType("Set<Tag>")
-        #expect(type == "Tag")
-        #expect(cardinality == .zeroOrMany)
-    }
-
-    @Test("unwrapRelationshipType handles Optional<T>")
-    func unwrapOptionalGeneric() {
-        let (type, cardinality) = ERModelExtractor.unwrapRelationshipType("Optional<Book>")
-        #expect(type == "Book")
-        #expect(cardinality == .zeroOrOne)
+    @Test("the type says what a relationship is to, and how many", arguments: [
+        ("Array<Book>", ERCardinality.zeroOrMany), ("Swift.Array<Book>", .zeroOrMany), ("Set<Book>", .zeroOrMany),
+        ("[Book]?", .zeroOrMany), ("Optional<[Book]>", .zeroOrMany), ("[Book?]", .zeroOrMany),
+        ("[[Book]]", .zeroOrMany),
+        ("Optional<Book>", .zeroOrOne), ("Book!", .zeroOrOne), ("(Book)?", .zeroOrOne), ("(Book)", .exactlyOne),
+    ])
+    func typeOfRelationship(type: String, cardinality: ERCardinality) {
+        let relationships = ERModelExtractor.extract(from: """
+            @Model final class Author { var it: \(type) }
+            @Model final class Book {}
+            """).relationships
+        #expect(relationships.map(\.toEntity) == ["Book"])
+        #expect(relationships.map(\.toCardinality) == [cardinality])
     }
 }

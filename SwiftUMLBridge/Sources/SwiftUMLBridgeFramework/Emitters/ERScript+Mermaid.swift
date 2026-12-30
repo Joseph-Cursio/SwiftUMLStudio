@@ -7,7 +7,7 @@ extension ERScript {
         for relationship in model.relationships {
             let leftSymbol = mermaidLeftSymbol(for: relationship.fromCardinality)
             let rightSymbol = mermaidRightSymbol(for: relationship.toCardinality)
-            let label = sanitizeLabel(relationship.label)
+            let label = mermaidLabel(relationship.label)
             lines.append(
                 "    \(relationship.from) \(leftSymbol)--\(rightSymbol) \(relationship.toEntity) : \(label)"
             )
@@ -46,9 +46,28 @@ extension ERScript {
         }
     }
 
+    /// A relationship's name, in quotes if Mermaid would read it as something else and reject the diagram.
+    static func mermaidLabel(_ raw: String) -> String {
+        let label = withoutBackticks(sanitizeLabel(raw))
+        let isPlain = label.split(separator: " ", omittingEmptySubsequences: false).allSatisfy { word in
+            !word.isEmpty && !mermaidWords.contains(String(word))
+                && word.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+        }
+        return isPlain ? label : "\"\(label)\""
+    }
+
+    private static let mermaidWords: Set<String> = [
+        "class", "classDef", "erDiagram", "many", "one", "style", "to",
+    ]
+
+    /// Mermaid takes no backticks, and needs none for a Swift keyword.
+    private static func withoutBackticks(_ name: String) -> String {
+        name.filter { $0 != "`" }
+    }
+
     static func mermaidAttributeLine(_ attribute: ERAttribute) -> String {
         let type = sanitizeType(attribute.type)
-        var line = "\(type) \(attribute.name)"
+        var line = "\(type) \(withoutBackticks(attribute.name))"
         if attribute.isPrimaryKey {
             line += " PK"
         } else if attribute.isUnique {

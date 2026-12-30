@@ -1,47 +1,5 @@
 import SwiftSyntax
 
-/// What one or more declarations of a type say of it.
-private struct Declaration {
-    /// The cases of an enum, in order. Empty for any other type.
-    var cases: [String] = []
-    /// Whether some case of the enum has associated values.
-    var hasPayload = false
-    /// How many of the declarations are of an enum with cases.
-    var enumCount = 0
-    var isProtocol = false
-    /// Whether it can have members that aren't known here: another file declares it, or it is a protocol
-    /// that inherits from others.
-    var isOpen = false
-    /// Whether it is a generic parameter. Subclasses don't have it.
-    var isParameter = false
-    /// Whether what it stands for isn't told: a generic parameter, an associated type or a typealias with
-    /// parameters.
-    var isPlaceholder = false
-    /// Whether it is written `private`, so only the type that has it sees it.
-    var isPrivate = false
-    /// The `#if` clause that each declaration is directly in, or nil for one outside any.
-    var clauses: [SyntaxIdentifier?] = []
-    /// The type a typealias is for, one for each declaration.
-    var aliased: [TypeSyntax] = []
-    /// What is written first after the name of a class, which may be its superclass, with `A & B` split.
-    var inherited: [[TypeSyntax]] = []
-
-    /// Adds what `other` says of the same type.
-    mutating func add(_ other: Self) {
-        cases = (cases + other.cases).withoutRepeats()
-        hasPayload = hasPayload || other.hasPayload
-        enumCount += other.enumCount
-        isProtocol = isProtocol || other.isProtocol
-        isOpen = isOpen || other.isOpen
-        isParameter = isParameter || other.isParameter
-        isPlaceholder = isPlaceholder || other.isPlaceholder
-        isPrivate = isPrivate && other.isPrivate
-        clauses += other.clauses
-        aliased += other.aliased
-        inherited += other.inherited
-    }
-}
-
 /// The types that a file declares, and those of other files that it uses, each by its path: the names of the
 /// types around it, then its own. `Upload.State` and `Player.State` are two types, though both are `State`
 /// where they are used (#312).
@@ -75,14 +33,14 @@ final class DeclaredTypes: SyntaxVisitor {
         case unknown
     }
 
-    private var declarations: [Path: Declaration] = [:]
+    private(set) var declarations: [Path: TypeDeclaration] = [:]
     /// The path of each type declaration and extension, and one for each body that declares a type.
     private var paths: [SyntaxIdentifier: Path] = [:]
     /// The extensions that aren't read yet, each with the names its type is written with.
     private var extensions: [(node: ExtensionDeclSyntax, names: [String])] = []
     private var enums: [(path: Path, node: EnumDeclSyntax)] = []
     /// The last enum in the file with each name, of those whose cases can be states.
-    private var enumsByName: [String: Path] = [:]
+    private(set) var enumsByName: [String: Path] = [:]
     /// What each typealias and each superclass turned out to be.
     private var resolved: [SyntaxIdentifier: Meaning] = [:]
 
@@ -111,28 +69,27 @@ final class DeclaredTypes: SyntaxVisitor {
         return declaration?.as(ExtensionDeclSyntax.self)?.shownName ?? declaration.flatMap { paths[$0.id]?.last }
     }
 
-    /// The cases of the enum at `path`, if it is one whose cases can be states: a case with
-    /// associated values rules it out.
-    func states(of path: Path) -> [String]? {
-        guard let declaration = declarations[path], !declaration.cases.isEmpty, !declaration.hasPayload else {
-            return nil
-        }
-        return declaration.cases
+    /// Whether the type at `path` is one that is only extended here, as `Date` is in `extension Date`.
+    func isOnlyExtended(_ path: Path) -> Bool {
+        declarations[path].map { $0.isOpen && !$0.isProtocol } ?? false
     }
 
-    /// The states that a property of the type written as `names` has where `node` is, if that is certain.
-    func stateType(of names: [String], seenFrom node: some SyntaxProtocol) -> StateType {
-        guard let path = meaning(of: names, seenFrom: node).path, let declaration = declarations[path] else {
-            return .unknown
+    /// What the typealias that `names` are of is for, such as `[Book]`. `nil` if they aren't of one, or if it has
+    /// parameters or differs in the clauses of an `#if`.
+    func aliasedType(of names: [String], seenFrom node: some SyntaxProtocol) -> TypeSyntax? {
+        guard let name = names.last else { return nil }
+        let scopes: [Path]
+        if names.count > 1 {
+            scopes = [meaning(of: names.dropLast(), seenFrom: node).path].compactMap(\.self)
+        } else {
+            scopes = sequence(first: Syntax(node), next: \.parent).compactMap {
+                $0.is(SourceFileSyntax.self) ? [] : paths[$0.id]
+            }
         }
-        // One that only an extension names, `extension Job.State`, can be an enum that `Job` inherits.
-        guard states(of: path) != nil else { return declaration.isOpen ? .unknown : .noStates }
-        // In another clause of an `#if` it can be a type that is no enum.
-        return declaration.enumCount == declaration.clauses.count ? .states(path) : .unknown
+        guard let declaration = scopes.lazy.compactMap({ self.declarations[$0 + [name]] }).first,
+              declaration.clauses.count == 1, !declaration.isPlaceholder else { return nil }
+        return declaration.aliased.first
     }
-
-    /// The last enum in the file that is called `name`, of those whose cases can be states.
-    func lastEnum(named name: String) -> Path? { enumsByName[name] }
 
     /// What `names` mean where `node` is: `["Flow", "Phase"]` for `Flow.Phase`.
     func meaning(of names: [String], seenFrom node: some SyntaxProtocol) -> Meaning {
@@ -187,7 +144,7 @@ final class DeclaredTypes: SyntaxVisitor {
         path.isEmpty || sequence(first: node, next: \.parent).contains { paths[$0.id] == path }
     }
 
-    private func meaning(of declaration: Declaration, at path: Path, seenFrom node: Syntax) -> Meaning {
+    private func meaning(of declaration: TypeDeclaration, at path: Path, seenFrom node: Syntax) -> Meaning {
         // One in a single clause of an `#if` isn't there without it, so outside the clause the name must
         // mean something else as well.
         let isSure = declaration.clauses.count > 1 || declaration.clauses.contains { clause in
@@ -201,7 +158,7 @@ final class DeclaredTypes: SyntaxVisitor {
 
     /// The superclass of a class. It is `nothing` if what is written there isn't declared in this file, as
     /// it is mostly a protocol or a class with no type of that name.
-    private func superclass(of declaration: Declaration) -> Meaning {
+    private func superclass(of declaration: TypeDeclaration) -> Meaning {
         guard let types = declaration.inherited.first else { return .nothing }
         guard declaration.clauses.count == 1 else { return .unknown }
         for type in types {
@@ -237,7 +194,7 @@ final class DeclaredTypes: SyntaxVisitor {
 
     override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind {
         let inherited = node.inheritanceClause?.inheritedTypes.first?.type.conformedTypes
-        declare(node, as: Declaration(inherited: inherited.map { [$0] } ?? []))
+        declare(node, as: TypeDeclaration(inherited: inherited.map { [$0] } ?? []))
         return .visitChildren
     }
 
@@ -252,12 +209,12 @@ final class DeclaredTypes: SyntaxVisitor {
     }
 
     override func visit(_ node: ProtocolDeclSyntax) -> SyntaxVisitorContinueKind {
-        declare(node, as: Declaration(isProtocol: true, isOpen: node.inheritanceClause != nil))
+        declare(node, as: TypeDeclaration(isProtocol: true, isOpen: node.inheritanceClause != nil))
         return .visitChildren
     }
 
     override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind {
-        var declaration = Declaration()
+        var declaration = TypeDeclaration()
         // Cases inside `#if` are read in every clause, so a case with associated values in any
         // clause rejects the enum, and a case declared in more than one clause is one state (#135).
         for member in node.memberBlock.members.declarationsInEveryClause {
@@ -273,21 +230,21 @@ final class DeclaredTypes: SyntaxVisitor {
     }
 
     override func visit(_ node: TypeAliasDeclSyntax) -> SyntaxVisitorContinueKind {
-        declare(node, as: Declaration(
+        declare(node, as: TypeDeclaration(
             isPlaceholder: node.genericParameterClause != nil, aliased: [node.initializer.value]
         ))
         return .skipChildren
     }
 
     override func visit(_ node: AssociatedTypeDeclSyntax) -> SyntaxVisitorContinueKind {
-        declare(node, as: Declaration(isPlaceholder: true))
+        declare(node, as: TypeDeclaration(isPlaceholder: true))
         return .skipChildren
     }
 
     override func visit(_ node: GenericParameterSyntax) -> SyntaxVisitorContinueKind {
         // Of a type, as its declaration is around it. A function's is visible only in the function.
         if node.parent?.parent?.parent?.isProtocol(DeclGroupSyntax.self) == true {
-            let parameter = Declaration(isParameter: true, isPlaceholder: true)
+            let parameter = TypeDeclaration(isParameter: true, isPlaceholder: true)
             add(parameter, at: scope(around: node) + [node.name.canonicalName])
         }
         return .skipChildren
@@ -317,7 +274,7 @@ final class DeclaredTypes: SyntaxVisitor {
             for (node, names) in waiting {
                 let path = meaning(of: names, seenFrom: node).path ?? names
                 for length in 1...path.count where declarations[Array(path.prefix(length))] == nil {
-                    declarations[Array(path.prefix(length))] = Declaration(isOpen: true, clauses: [nil])
+                    declarations[Array(path.prefix(length))] = TypeDeclaration(isOpen: true, clauses: [nil])
                 }
                 read(node, as: path)
             }
@@ -333,7 +290,7 @@ final class DeclaredTypes: SyntaxVisitor {
     }
 
     private func declare(
-        _ node: some NamedDeclSyntax & WithModifiersSyntax, as declaration: Declaration = Declaration()
+        _ node: some NamedDeclSyntax & WithModifiersSyntax, as declaration: TypeDeclaration = TypeDeclaration()
     ) {
         let path = scope(around: node) + [node.name.canonicalName]
         paths[node.id] = path
@@ -347,7 +304,7 @@ final class DeclaredTypes: SyntaxVisitor {
 
     /// Adds `declaration` to what is declared at `path`. A type can be declared once in each clause of
     /// an `#if`, and all of them count.
-    private func add(_ declaration: Declaration, at path: Path) {
+    private func add(_ declaration: TypeDeclaration, at path: Path) {
         guard var known = declarations[path] else {
             var first = declaration
             first.cases = declaration.cases.withoutRepeats()

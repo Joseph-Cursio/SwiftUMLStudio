@@ -508,7 +508,7 @@ swiftumlbridge er [<paths>...] [options]
 
 | Stack | Detection signal | Cardinality source |
 |---|---|---|
-| **SwiftData** | `@Model` class with `@Relationship` annotations | Property type (optional, array, scalar) |
+| **SwiftData** | `@Model` class; properties whose type is one, or with `@Relationship` | Type of the property and of its inverse (optional, array, scalar) |
 | **Core Data** | `.xcdatamodeld` bundle (`.xccurrentversion` plist selects the active version) | `<relationship maxCount=…>` XML attribute; `parentEntity` becomes an "is a" edge |
 | **GRDB** | Type conforms to `FetchableRecord` / `PersistableRecord` / similar | Typed associations: `belongsTo`, `hasOne`, `hasMany` |
 | **SQLite.swift** | `Table("name")` value with `Expression<T>("col")` columns | Foreign-key columns matched by name |
@@ -1564,7 +1564,7 @@ public func generateScript(
 **Path routing:**
 
 - Paths ending in `.xcdatamodeld` are dispatched to the Core Data extractor (XML inside the bundle, with the active version chosen via `.xccurrentversion`).
-- All other paths are walked by `FileCollector` and parsed twice per file: once by `ERModelExtractor` (SwiftData `@Model`) and once by `PersistenceSchemaExtractor` (GRDB / SQLite.swift). The two extractors look for mutually-exclusive signals so a file is only ever an entity in one of them.
+- All other paths are walked by `FileCollector` and parsed twice: by `ERModelExtractor` (SwiftData `@Model`), which reads them together, as a relationship can be to a model in another file, and by `PersistenceSchemaExtractor` (GRDB / SQLite.swift), file by file. The two extractors look for mutually-exclusive signals so a file is only ever an entity in one of them.
 
 When no entities are produced from any source, returns `ERScript.empty`.
 
@@ -1950,7 +1950,6 @@ entity "Book" {
   * identifier : UUID
   --
   title : String
-  author : Author
 }
 
 Author ||--o{ Book : books
@@ -1969,7 +1968,6 @@ erDiagram
     Book {
         UUID identifier PK
         String title
-        Author author
     }
 ```
 

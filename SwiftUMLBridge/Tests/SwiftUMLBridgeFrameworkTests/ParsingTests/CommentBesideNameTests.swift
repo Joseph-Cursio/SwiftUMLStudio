@@ -31,7 +31,8 @@ struct CommentBesideNameTests {
             """
         let model = ERModelExtractor.extract(from: source)
         let control = ERModelExtractor.extract(from: uncommented(source))
-        #expect(control.relationships.map(\.label).sorted() == ["owner", "pets"])
+        #expect(control.relationships.map(\.label) == ["pets"])
+        #expect(control.relationships.map(\.inverseLabel) == ["owner"])
         #expect(control.entities.flatMap(\.attributes).map(\.type) == ["String", "String", "String"])
         #expect(model == control)
     }
@@ -68,11 +69,13 @@ struct CommentBesideNameTests {
             @Model final class Book {
                 var title: String = ""
                 var writer: Author?
+                var editor: Author?
             }
             """
         let model = ERModelExtractor.extract(from: source)
         let control = ERModelExtractor.extract(from: uncommented(source))
-        #expect(control.relationships.map(\.label) == ["books"])
+        // With `editor`, `writer` is the inverse of `books` only because `inverse:` says so.
+        #expect(control.relationships.map(\.label) == ["books", "editor"])
         #expect(model == control)
     }
 

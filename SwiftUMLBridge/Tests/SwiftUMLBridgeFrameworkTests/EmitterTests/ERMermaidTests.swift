@@ -99,6 +99,32 @@ struct ERMermaidTests {
         #expect(script.text.contains("A \(expected) B : edge"))
     }
 
+    // MARK: - Names
+
+    /// Mermaid rejects the whole diagram for a bare `to`, or a name in backticks.
+    @Test("a relationship's name is in quotes only where Mermaid needs them", arguments: [
+        ("to", "\"to\""), ("style", "\"style\""), ("total", "total"), ("sent_by2", "sent_by2"),
+        ("`default`", "default"),
+        ("`class`", "\"class\""), ("größe", "\"größe\""), ("is a", "is a"), ("belongs to", "\"belongs to\""),
+    ])
+    func relationshipNames(name: String, expected: String) {
+        let model = ERModel(
+            entities: [EREntity(name: "A"), EREntity(name: "B")],
+            relationships: [
+                ERRelationship(
+                    from: "A", toEntity: "B", fromCardinality: .zeroOrMany, toCardinality: .zeroOrOne, label: name
+                ),
+            ]
+        )
+        #expect(makeScript(model: model).text.contains("A }o--o| B : \(expected)\n"))
+        #expect(makeScript(model: model, format: .plantuml).text.contains(": \(name)\n"))
+    }
+
+    @Test("an attribute's name has no backticks")
+    func attributeInBackticks() {
+        #expect(ERScript.mermaidAttributeLine(ERAttribute(name: "`default`", type: "Bool")) == "Bool default")
+    }
+
     // MARK: - Empty / degenerate
 
     @Test("empty model produces just the header")
