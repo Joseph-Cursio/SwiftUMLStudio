@@ -56,7 +56,7 @@ For the `classdiagram` subcommand, the SwiftPlantUML flag → SwiftUMLBridge fla
 | `--config` | `--config` | Unchanged. Defaults search to `.swiftumlbridge.yml` (was `.swiftplantuml.yml`). |
 | `--sdk` | `--sdk` | Unchanged: adds inferred property types. It added none from 0.3.0 to 1.1.0 (#147). |
 | `--exclude <path>` | `--exclude <path>` | Unchanged. Its patterns replace the config file's `files.exclude` rather than adding to it. |
-| `--output browser` / `browserImageOnly` / `consoleOnly` | Same values | Unchanged. |
+| `--output browser` / `browserImageOnly` / `consoleOnly` | Same values | A PlantUML diagram [too big for planttext.com](reference.md#diagrams-too-big-for-planttextcom) is an error; use `--format svg` or `consoleOnly` there. Otherwise unchanged. |
 | _(no format option)_ | `--format <format>` | New. One of `plantuml` (the default), `mermaid`, `nomnoml` or `svg`. The config file's `format` key does the same. |
 | `--show-extensions` / `--merge-extensions` / `--hide-extensions` | Same flags | Same three meanings, and `--show-extensions` is still the default. A flag now overrides the config file's `elements.showExtensions`; SwiftPlantUML applied it only when the file left that key out. |
 | _(no module support)_ | `--package <Package.swift-dir>` | New module-aware mode. Each type is stamped with its owning SPM target and gets a module stereotype. |
@@ -113,7 +113,7 @@ What's gone:
 Class-diagram PlantUML output from SwiftUMLBridge is intended to render identically to SwiftPlantUML's. Differences you may notice:
 
 - **Macro stereotypes**. SwiftUMLBridge surfaces synthetic conformances from macros (`@Observable` → `<<Observable>>`, `@Model` → `<<Model>>`, `@Resolver` → `<<Resolver>>`, etc.) via the `MacroConformanceTable`. SwiftPlantUML predates macros and doesn't emit these.
-- **Actor / async**. Methods on `actor` types are tagged; `async` and `throws` modifiers are preserved in member signatures. SwiftPlantUML can't distinguish these.
+- **Actor / async**. An `actor` gets its own `<<actor>>` stereotype, and class diagrams show a method's `async` and `throws`. SwiftPlantUML can't distinguish these.
 - **Module stereotypes**. When `--package` is used, each type gets a second stereotype with its owning SPM target name (`<<class>> <<Networking>>`). No SwiftPlantUML equivalent.
 - **Identifier quoting**. SwiftUMLBridge consistently quotes element names that contain `-`, `.`, or `+` in identifier positions (aliases). Diff-ing against SwiftPlantUML output you may see additional quotes.
 

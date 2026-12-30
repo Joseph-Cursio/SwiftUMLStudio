@@ -156,7 +156,7 @@ struct StateMachineCandidate {
     private var omissionNote: String? {
         guard !omittedTransitions.isEmpty else { return nil }
         let isOne = omittedTransitions.count == 1
-        let descriptions = omittedTransitions.map { "to \($0.toState) in \($0.trigger ?? "")()" }
+        let descriptions = omittedTransitions.map { "to \($0.toState) in \($0.triggerText ?? "")" }
         return "The diagram leaves out \(isOne ? "a transition" : "\(descriptions.count) transitions"), "
             + "as the state \(isOne ? "it starts" : "they start") from is unknown: "
             + "\(descriptions.joined(separator: ", "))."

@@ -31,7 +31,7 @@ extension SwiftUMLBridgeCLI {
                 with: bridgeConfig
             )
 
-            await common.output.present(script)
+            try await common.output.present(script)
             EntryNotFoundReporter.report(entry: entry, found: script.foundEntry)
         }
     }

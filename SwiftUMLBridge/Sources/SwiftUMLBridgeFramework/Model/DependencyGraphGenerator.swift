@@ -124,27 +124,44 @@ public struct DependencyGraphGenerator: DependencyGraphGenerating, Sendable {
     /// (`TypeAliasResolver.resolveReadingModules(_:from:)`), and an extension's end is the type
     /// it extends, as the class diagram finds it, so `extension ModB.Base` is ModB's `Base`, and
     /// `extension Alias`, for an alias of a package type, that type. Loose files carry no tags.
+    /// A supertype written through a typealias of a composition is an edge to each part (#327), and
+    /// a declaration has one edge to a type, though two of its compositions share it.
+    ///
+    /// A nested type has edges of its own, from its name with the types around it, `Outer.Inner`,
+    /// as class diagrams name it. A supertype's generic arguments are left out, so `Box<Int>` ends
+    /// on `Box` (#303).
     private func typeEdges(
         from items: [SyntaxStructure],
         configuration: Configuration,
         inPackage: Bool = false
     ) -> [PackageTypeEdge] {
-        let aliases = TypeAliasResolver(items: items)
+        let declarations = items.populateNestedTypes()
+        let aliases = TypeAliasResolver(flattened: declarations)
         let owners = inPackage ? PackageTypeOwners.recordingExtensions(of: items, aliases: aliases) : nil
         var edges: [PackageTypeEdge] = []
-        for item in items {
+        for item in declarations {
             guard let basis = typeEdgeBasis(for: item, configuration: configuration) else { continue }
             let isExtension = item.kind == .extension
             let fromDeclaring = owners == nil ? nil : isExtension ? aliases.extendedTypeModule(of: item) : item.module
             let fromName = owners != nil && isExtension ? aliases.extendedTypeName(of: item) ?? basis.name : basis.name
+            guard !shouldExcludeType(named: fromName, configuration: configuration) else { continue }
             let fromModule = owners.flatMap { fromDeclaring ?? $0.extendingModule(of: basis.name) }
-            for parent in basis.inheritedTypes {
-                guard let parentName = supertypeName(
-                    of: parent, in: item, aliases: aliases, configuration: configuration, readingModules: owners != nil
-                ) else { continue }
-                let toDeclaring = owners == nil ? nil : parent.name.flatMap {
-                    aliases.declaringModule(of: $0, from: DeclarationScope(of: item))
+            let endName = { (parent: SyntaxStructure.CarriedSupertype) in
+                supertypeName(
+                    of: parent, aliases: aliases, configuration: configuration, readingModules: owners != nil
+                )
+            }
+            let scope = DeclarationScope(of: item)
+            let parents = aliases.splittingCompositions(
+                in: basis.inheritedTypes.map { SyntaxStructure.CarriedSupertype(supertype: $0, scope: scope) }
+            ) { endName($0) == nil }
+            var ends: Set<[String?]> = []
+            for parent in parents {
+                guard let parentName = endName(parent) else { continue }
+                let toDeclaring = owners == nil ? nil : parent.supertype.name.flatMap {
+                    aliases.declaringModule(of: $0.removeAngleBracketsWithContent(), from: parent.scope)
                 }
+                guard ends.insert([parentName, toDeclaring]).inserted else { continue }
                 edges.append(PackageTypeEdge(
                     edge: DependencyEdge(
                         from: fromName,
@@ -161,24 +178,27 @@ public struct DependencyGraphGenerator: DependencyGraphGenerating, Sendable {
         return edges
     }
 
-    /// The name `item`'s edge to its supertype `parent` ends on: the type it comes to where
-    /// `item` writes it, so `struct S: Q` after `typealias Q = Proto` ends on `Proto` (#125).
-    /// `nil` when the name as written, or the type it comes to, is excluded. `readingModules`
-    /// reads a module qualifier, for a package's ends.
+    /// The name an edge to the supertype `parent` ends on: the type it comes to where it is
+    /// written, so `struct S: Q` after `typealias Q = Proto` ends on `Proto` (#125), by the name
+    /// that type's own edges start at.
+    /// `nil` when the name as written, with or without its generic arguments, or the type it comes
+    /// to is excluded. `readingModules` reads a module qualifier, for a package's ends.
     private func supertypeName(
-        of parent: SyntaxStructure,
-        in item: SyntaxStructure,
+        of parent: SyntaxStructure.CarriedSupertype,
         aliases: TypeAliasResolver,
         configuration: Configuration,
         readingModules: Bool
     ) -> String? {
-        guard let written = parent.name, !shouldExclude(name: written, configuration: configuration) else {
+        guard let written = parent.supertype.name, !shouldExclude(name: written, configuration: configuration) else {
             return nil
         }
-        let scope = DeclarationScope(of: item)
+        let name = written.removeAngleBracketsWithContent()
+        guard !shouldExclude(name: name, configuration: configuration) else { return nil }
         let resolved = readingModules
-            ? aliases.resolveReadingModules(written, from: scope) : aliases.resolve(written, from: scope)
-        return shouldExclude(name: resolved, configuration: configuration) ? nil : resolved
+            ? aliases.resolveReadingModules(name, from: parent.scope) : aliases.resolve(name, from: parent.scope)
+        let end = aliases.recordedName(of: name, from: parent.scope) ?? resolved
+        let isExcluded = [resolved, end].contains { shouldExcludeType(named: $0, configuration: configuration) }
+        return isExcluded ? nil : end
     }
 
     // MARK: - Modules mode
@@ -264,7 +284,7 @@ public struct DependencyGraphGenerator: DependencyGraphGenerating, Sendable {
         configuration: Configuration
     ) -> TypeEdgeBasis? {
         guard !shouldSkip(element: item, configuration: configuration),
-              let name = item.name,
+              let name = item.fullName,
               let inheritedTypes = item.inheritedTypes,
               !inheritedTypes.isEmpty else { return nil }
         let edgeKind: DependencyEdgeKind = (item.kind == .class) ? .inherits : .conforms
@@ -294,12 +314,15 @@ public struct DependencyGraphGenerator: DependencyGraphGenerating, Sendable {
             guard allowed.contains(effective) else { return true }
         }
 
-        // Name exclusion
-        if let name = element.name {
-            guard !shouldExclude(name: name, configuration: configuration) else { return true }
-        }
+        // Name exclusion, of a nested type by its own name or its full one, as in class diagrams.
+        return element.isExcluded(byPatterns: configuration.elements.exclude)
+    }
 
-        return false
+    /// Whether the type `name`, with the types around it, matches `elements.exclude` by that name or
+    /// by its own: `Inner` for `Outer.Inner`.
+    private func shouldExcludeType(named name: String, configuration: Configuration) -> Bool {
+        shouldExclude(name: name, configuration: configuration)
+            || shouldExclude(name: LayoutGraphBuilder.InheritableNames.lastPart(of: name), configuration: configuration)
     }
 
     /// Whether `name`, a type or module, matches `elements.exclude` (`deps --exclude`).

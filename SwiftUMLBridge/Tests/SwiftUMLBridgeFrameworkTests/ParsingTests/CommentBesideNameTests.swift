@@ -148,8 +148,8 @@ struct CommentBesideNameTests {
         let control = CallGraphExtractor.extract(from: uncommented(source)).edges
         #expect(control.map { "\($0.calleeType ?? "unresolved").\($0.calleeMethod)" }
             == [
-                "Store.shared.load", "Store.shared.load", "Screen.refresh", "Screen.refresh", "Screen.refresh",
-                "Screen.self",
+                "Store.load", "Store.load", "Screen.refresh", "Screen.refresh", "Screen.self",
+                "Screen.refresh",
             ])
         #expect(edges == control)
     }

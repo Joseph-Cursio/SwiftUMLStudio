@@ -120,7 +120,7 @@ extension LayoutGraphBuilder.TypeLookup {
         let rivals = fitted.filter { $0.declaration != nearest.declaration }
         guard !rivals.isEmpty else { return false }
         guard rivals.count < fitted.count else { return true }
-        let ranked = nearest.aliasTarget == nil ? [nearest] + rivals : rivals + [nearest]
+        let ranked = nearest.kind != .typealias ? [nearest] + rivals : rivals + [nearest]
         return scope.nearest(among: ranked, scope: \.rankScope)?.declaration != nearest.declaration
     }
 
@@ -156,8 +156,9 @@ extension LayoutGraphBuilder.TypeLookup {
     /// recorded under the extension's own spelling too: `extension Crate { typealias Desc }`
     /// merged into `struct Outer` makes both `Outer.Desc` and `Crate.Desc`. The nested types the
     /// items do not list are kept apart (`unlistedMembers`), and the modules each module loads
-    /// are read from `items` (`moduleLoads`).
+    /// (`moduleLoads`) and the test folders (`testFolders`) are read from `items`.
     mutating func recordAliases(in items: [SyntaxStructure]) {
+        testFolders.record(items)
         moduleLoads = ModuleLoads(of: items)
         for item in items {
             if item.kind == .typealias, let name = item.fullName ?? item.name {

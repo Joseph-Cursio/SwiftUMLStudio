@@ -191,10 +191,6 @@ Feature: A class diagram draws how types inherit, conform and extend
         Codable <|-- Cat : inherits
         """
 
-    # Today there is one arrow, "Person <|-- User : inherits", from a node that is no type in the source. The reference
-    # lists it as a name the diagram doesn't follow.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/327
-    @wip
     Scenario: A typealias of a composition is followed to each part
       Given the Swift source:
         """swift

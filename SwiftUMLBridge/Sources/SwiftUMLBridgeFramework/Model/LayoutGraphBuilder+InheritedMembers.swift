@@ -112,8 +112,8 @@ extension LayoutGraphBuilder.TypeLookup {
         of members: InheritableMembers, from scope: LayoutGraphBuilder.Scope
     ) -> LayoutGraphBuilder.InheritedLookup? {
         guard !members.isEmpty else { return nil }
-        let types = members.recorded.filter { $0.aliasTarget == nil }
-            + members.recorded.filter { $0.aliasTarget != nil }
+        let types = members.recorded.filter { $0.kind != .typealias }
+            + members.recorded.filter { $0.kind == .typealias }
         return scope.nearest(among: types, scope: \.rankScope).map { .member($0) } ?? .hidden
     }
 
@@ -136,14 +136,14 @@ extension LayoutGraphBuilder.TypeLookup {
     }
 
     /// The superclass of the class `declared`: the type the first name of its inheritance clause
-    /// means from where it is declared, when that is a class the project declares; `nil`
-    /// otherwise, as for a protocol, or `NSObject`.
+    /// means from where it is declared, when that is a class the project declares, or a typealias
+    /// of a composition with one (`classNamed(_:from:depth:)`); `nil` otherwise, as for a protocol,
+    /// or `NSObject`.
     func superclass(of declared: LayoutGraphBuilder.Declared, depth: Int) -> LayoutGraphBuilder.Declared? {
         guard depth < 8, let written = declared.superclassName else { return nil }
         return superclasses.type(of: declared.declaration, depth: depth) {
-            let name = qualifiedName(ofWritten: written, from: declared.scope, depth: depth + 1)
-            guard let type = type(name, from: declared.scope, depth: depth + 1),
-                  type.kind == .class, type !== declared else { return nil }
+            guard let type = classNamed(written, from: declared.scope, depth: depth + 1),
+                  type !== declared else { return nil }
             return type
         }
     }
@@ -261,15 +261,18 @@ extension LayoutGraphBuilder {
     /// typealias, which may be another name for one. Names are compared by their last part alone,
     /// so this rules out without ruling in.
     struct InheritableNames {
-        /// The last part of each class with a supertype and of each typealias.
+        /// The last part of each class with a supertype and of each typealias of one type.
         private var containers: Set<String> = []
         /// The members of a type named like a superclass.
         private var members: Set<String> = []
         /// The members recorded under each type's last part.
         private var membersOf: [String: Set<String>] = [:]
+        /// The last part of every nested type's and typealias's name.
+        private(set) var nestedNames: Set<String> = []
         /// The last part of each superclass as written, and of what a typealias of one aliases.
         private var superclasses: Set<String> = []
-        /// The last part of each typealias's target, by the alias's last part.
+        /// The last part of each typealias's target, or of each part of its composition, by the
+        /// alias's last part.
         private var aliasTargets: [String: Set<String>] = [:]
         /// The types and typealiases declared in an extension, by their last part, as an extension
         /// spelled through a typealias or a module records them under a name its type has not.
@@ -280,18 +283,19 @@ extension LayoutGraphBuilder {
         /// (`TypeLookup.unlistedMembers`, `isListed`) counts for the names alone, as recording
         /// those again, as each change of them does, changes nothing.
         mutating func record(_ declared: Declared, named name: String, isListed: Bool = true) {
-            let (superclass, aliasTarget) = (declared.superclassName, declared.aliasTarget)
+            let superclass = declared.superclassName
+            let targets = declared.aliasTarget.map { [$0] } ?? declared.compositionParts ?? []
             let parts = name.split(separator: ".").map(String.init)
             guard let last = parts.last else { return }
             if isListed, declared.extended != nil { membersInExtensions[last, default: []].append(declared) }
             if parts.count > 1 {
                 let container = parts[parts.count - 2]
                 membersOf[container, default: []].insert(last)
+                nestedNames.insert(last)
                 if superclasses.contains(container) { members.insert(last) }
             }
-            if superclass != nil || aliasTarget != nil { containers.insert(last) }
-            if let aliasTarget {
-                let target = Self.lastPart(of: aliasTarget)
+            if superclass != nil || declared.aliasTarget != nil { containers.insert(last) }
+            for target in targets.map(Self.lastPart(of:)) {
                 aliasTargets[last, default: []].insert(target)
                 if superclasses.contains(last) { addSuperclass(target) }
             }
@@ -322,7 +326,7 @@ extension LayoutGraphBuilder {
             }
         }
 
-        private static func lastPart(of name: String) -> String {
+        static func lastPart(of name: String) -> String {
             String(name.removeAngleBracketsWithContent().split(separator: ".").last ?? "")
         }
     }

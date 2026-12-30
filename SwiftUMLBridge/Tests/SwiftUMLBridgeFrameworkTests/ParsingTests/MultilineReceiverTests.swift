@@ -2,8 +2,8 @@
 import Testing
 
 /// A call written across lines has the receiver it has on one line: `Store` / `.shared` / `.load()`
-/// calls `load()` on `Store.shared`. The receiver was named by its text, line breaks and indent
-/// included, so it was a participant apart from `Store.shared` and split each Mermaid and PlantUML
+/// calls `load()` on what `Store.shared` is. The receiver was named by its text, line breaks and indent
+/// included, so it was a participant apart from that of the same call on one line and split each Mermaid and PlantUML
 /// line naming it; `Unresolved:` notes and state guards did the same (#133). Each test reads a
 /// source against the same source written on one line, the control.
 @Suite("A receiver written across lines is the receiver written on one line")
@@ -53,8 +53,8 @@ struct MultilineReceiverTests {
     func receiver() {
         let control = callees(Self.oneLine)
         #expect(control == [
-            "NotificationCenter.default post", "Screen init", "Store.shared load",
-            "Store.shared save", "Text(\"Hello\").font(.title) padding", "Text font", "Screen Text",
+            "unresolved init", "NotificationCenter post", "Store load", "Store save", "Text init", "Text font",
+            "unresolved padding",
         ])
         #expect(callees(Self.split) == control)
     }
@@ -71,10 +71,10 @@ struct MultilineReceiverTests {
                 }
             }
             """)
-        #expect(observed == ["Store.shared load"])
+        #expect(observed == ["Store load"])
     }
 
-    @Test("a comment within a line stays in the receiver")
+    @Test("a comment within a line is not part of the receiver")
     func commentWithinLine() {
         let observed = callees("""
             struct Screen {
@@ -83,7 +83,7 @@ struct MultilineReceiverTests {
                 }
             }
             """)
-        #expect(observed == ["Store /* the one */ .shared load"])
+        #expect(observed == ["Store load"])
     }
 
     @Test("the sequence diagram names each receiver once, on one line",

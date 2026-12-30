@@ -21,14 +21,27 @@ class PropertyStatesVisitor: SyntaxVisitor {
     /// would double with each loop around.
     private var isRepeatingLoop = false
 
+    let localDeclarations = LocalDeclarations()
+
     /// The states at the node being visited.
     var states: PropertyStates {
         get { body.states }
         set { body.states = newValue }
     }
 
+    /// How many switches are around the node being visited, in its function.
+    var switchCount: Int { body.switches.count }
+
+    /// `states`, as they are once out of all but the first `count` switches around.
+    func statesLeavingSwitches(downTo count: Int) -> PropertyStates {
+        body.leavingSwitches(downTo: count, with: states)
+    }
+
     /// The enum case that `expr` names, as a value of `property`. Nil if it can't be read.
     func enumCase(from _: ExprSyntax, for _: String) -> String? { nil }
+
+    /// Whether `subject`, which a switch is over, has nothing to do with the property with its name.
+    func isUnrelated(_ subject: ExprSyntax) -> Bool { localDeclarations.isValueParameter(subject) }
 
     // MARK: - Bodies
 
@@ -141,7 +154,7 @@ class PropertyStatesVisitor: SyntaxVisitor {
     override func visit(_ node: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
         walk(node.subject)
         let atStart = states
-        let property = node.subject.ownPropertyName
+        let property = isUnrelated(node.subject) ? nil : node.subject.ownPropertyName
         body.exits.append(PropertyPaths.Exit(switchCount: body.switches.count))
         body.switches.append(PropertyPaths.Switch(property: property, atStart: atStart))
         walk(node.cases)
@@ -258,9 +271,7 @@ class PropertyStatesVisitor: SyntaxVisitor {
 
     override func visitPost(_ node: FunctionCallExprSyntax) {
         // A statement, so not an argument that may never be evaluated.
-        guard node.parent?.is(CodeBlockItemSyntax.self) == true,
-              let name = node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text else { return }
-        if name == "fatalError" || name == "preconditionFailure" { states.isReachable = false }
+        if node.parent?.is(CodeBlockItemSyntax.self) == true, node.neverReturns { states.isReachable = false }
     }
 
     override func visit(_ node: TryExprSyntax) -> SyntaxVisitorContinueKind {

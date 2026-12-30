@@ -25,8 +25,9 @@ struct SequenceStepsTests {
 
         """#
     static let header = "| from | to | call | async |\n"
-    static let direct = """
-        | Order | Order | check() | |
+    static let direct = first + later
+    static let first = "| Order | Order | check() | |\n"
+    static let later = """
         | Order | Mailer | send() | yes |
         | Order | ? | start() | |
 
@@ -126,7 +127,7 @@ struct SequenceStepsTests {
     func theScenarioPasses() async throws {
         let result = try await BridgeStepsTests.run(Self.order + """
             Then the calls from Order.place are:
-            \(Self.header)\(Self.direct)\(Self.second)
+            \(Self.header)\(Self.first)\(Self.second)\(Self.later)
             And the calls from Order.place at depth 1 are:
             \(Self.header)\(Self.direct)
             And Order.pack makes no calls

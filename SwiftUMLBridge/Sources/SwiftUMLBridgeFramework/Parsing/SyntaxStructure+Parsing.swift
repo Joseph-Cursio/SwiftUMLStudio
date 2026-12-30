@@ -22,22 +22,31 @@ internal extension SyntaxStructure {
     /// (`ModuleReexports`), in a file of its own module or of a module it imports, and its
     /// `loadedModules` read from every file's imports, those of a file that declares nothing too.
     /// A declaration of one of `memberImportVisibilityModules` is marked
-    /// `seesOnlyImportedMembers`.
+    /// `seesOnlyImportedMembers`. Of `leftOutFiles`, only the imports and re-exports are read.
     static func declarations(
         inPackageFiles files: [(url: URL, module: String?)],
+        leftOutFiles: [(url: URL, module: String?)] = [],
         sdkPath: String? = nil,
         memberImportVisibilityModules: Set<String> = []
     ) -> [SyntaxStructure] {
         var items: [SyntaxStructure] = []
         var reexports = ModuleReexports()
         var importsForModule: [String: Set<String>] = [:]
+        func recordImports(of parsed: ParsedFile, in module: String?) {
+            guard let module else { return }
+            reexports.record(parsed.reexports, from: module)
+            importsForModule[module, default: []].formUnion(parsed.imports)
+        }
         for file in files {
             guard let parsed = parsed(file.url, sdkPath: sdkPath, module: file.module) else { continue }
-            if let module = file.module {
-                reexports.record(parsed.reexports, from: module)
-                importsForModule[module, default: []].formUnion(parsed.imports)
-            }
+            recordImports(of: parsed, in: file.module)
             items += parsed.structure?.substructure ?? []
+        }
+        for file in leftOutFiles {
+            guard let parsed = parsed(
+                file.url, sdkPath: nil, module: file.module, supplementsTypenames: false
+            ) else { continue }
+            recordImports(of: parsed, in: file.module)
         }
         reexports.widenImports(of: items)
         let loads = ModuleLoads(importsForModule: importsForModule)
@@ -56,24 +65,33 @@ internal extension SyntaxStructure {
     /// The declarations of every source file in `description`'s targets, read in path order
     /// (`sourceFilesInPathOrder`) and each under its target's module, as
     /// `declarations(inPackageFiles:sdkPath:)` reads them. The class diagram and the dependency
-    /// graph both read a package this way.
+    /// graph both read a package this way. The files `choosingSources` left out give only imports.
     static func declarations(
         inPackage description: SPMPackageDescription, packageRoot: URL, sdkPath: String?
     ) -> [SyntaxStructure] {
-        let files = description.sourceFilesInPathOrder(packageRoot: packageRoot).map { file in
-            (url: URL(fileURLWithPath: file.path), module: Optional(file.module))
+        func located(_ files: [(path: String, module: String)]) -> [(url: URL, module: String?)] {
+            files.map { (url: URL(fileURLWithPath: $0.path), module: $0.module) }
         }
         let seesOnlyImported = Set(description.targets.filter(\.enablesMemberImportVisibility).map(\.name))
-        return declarations(inPackageFiles: files, sdkPath: sdkPath, memberImportVisibilityModules: seesOnlyImported)
+        return declarations(
+            inPackageFiles: located(description.sourceFilesInPathOrder(packageRoot: packageRoot)),
+            leftOutFiles: located(description.leftOutSourceFiles(packageRoot: packageRoot)),
+            sdkPath: sdkPath, memberImportVisibilityModules: seesOnlyImported
+        )
     }
 
-    private static func parsed(_ fileOnDisk: URL, sdkPath: String?, module: String?) -> ParsedFile? {
+    private static func parsed(
+        _ fileOnDisk: URL, sdkPath: String?, module: String?, supplementsTypenames: Bool = true
+    ) -> ParsedFile? {
         let methodStart = ContinuousClock.now
         guard let source = try? String(contentsOf: fileOnDisk, encoding: .utf8) else {
             BridgeLogger.shared.error("not able to read contents of file \(fileOnDisk)")
             return nil
         }
-        let parsed = build(from: source, sdkPath: sdkPath, fileURL: fileOnDisk, module: module)
+        let parsed = build(
+            from: source, sdkPath: sdkPath, fileURL: fileOnDisk, module: module,
+            supplementsTypenames: supplementsTypenames
+        )
         let elapsed = (ContinuousClock.now - methodStart).seconds
         let sdkLabel = sdkPath?.isEmpty == false ? "parsing with SDK" : ""
         BridgeLogger.shared.debug("read \(fileOnDisk) \(sdkLabel) in \(elapsed)")

@@ -60,6 +60,8 @@ final class StateMachineLookup {
 
     private let files: [StateMachineProject.File]
     private let modules: StateMachineModules
+    /// The folders that each file is in, from the outermost in.
+    private let folders: [[String]]
     /// The files that declare each type, and those that declare each property.
     private let declaring: [Kind: [Path: [Int]]]
     /// The file that declares what a path means in another.
@@ -68,6 +70,7 @@ final class StateMachineLookup {
     init(files: [StateMachineProject.File]) {
         self.files = files
         modules = StateMachineModules(files: files)
+        folders = files.map { $0.url.deletingLastPathComponent().pathComponents }
         var types: [Path: [Int]] = [:]
         var properties: [Path: [Int]] = [:]
         for (index, file) in files.enumerated() {
@@ -80,36 +83,36 @@ final class StateMachineLookup {
     /// What a file has to be read with. It is to be read more than once if several files declare a property that
     /// it assigns, such as one for each platform, as each may have another enum or start in another state.
     func needs(of reader: Int) -> [StateMachineNeeds] {
-        var all: [StateMachineNeeds] = []
-        for turn in 0..<Self.maximumHomes {
-            let needs = needs(of: reader, turn: turn)
-            if needs.properties.isEmpty { break }
-            all.append(needs)
-        }
-        return all
+        // One turn can need nothing though the next does, as the property's enum there can't have states.
+        (0..<Self.maximumHomes).flatMap { needs(of: reader, turn: $0) }
     }
 
-    /// The needs for the properties that more than `turn` files declare, going by that one of them.
-    private func needs(of reader: Int, turn: Int) -> StateMachineNeeds {
-        var needs = StateMachineNeeds()
-        var all = Search(reader: reader)
+    /// The needs for the properties that more than `turn` files declare, going by that one of them. Two
+    /// properties can mean different types by one name, and then they aren't read together.
+    private func needs(of reader: Int, turn: Int) -> [StateMachineNeeds] {
+        var groups: [(properties: [StateMachineNeeds.Property], search: Search)] = []
         for property in files[reader].open {
             var search = Search(reader: reader)
             guard let found = find(property, turn: turn, with: &search), !search.hasClash,
-                  search.files.values.contains(where: { $0 != reader }),
-                  // Two properties can mean different types by one name, but they are read together.
-                  search.agrees(with: all) else { continue }
-            all.files.merge(search.files) { known, _ in known }
-            needs.properties.append(found)
+                  search.files.values.contains(where: { $0 != reader }) else { continue }
+            if let index = groups.firstIndex(where: { search.agrees(with: $0.search) }) {
+                groups[index].search.files.merge(search.files) { known, _ in known }
+                groups[index].properties.append(found)
+            } else {
+                groups.append(([found], search))
+            }
         }
-        let paths = Dictionary(grouping: all.files.filter { $0.value != reader }, by: \.value)
+        return groups.map { StateMachineNeeds(properties: $0.properties, texts: texts(for: $0.search)) }
+    }
+
+    private func texts(for search: Search) -> [String] {
+        let paths = Dictionary(grouping: search.files.filter { $0.value != search.reader }, by: \.value)
             .mapValues { Set($0.map(\.key)) }
-        needs.texts = paths.sorted { $0.key < $1.key }.map { file, paths in
+        return paths.sorted { $0.key < $1.key }.map { file, paths in
             StateMachineOutline.text(of: files[file].outlines.filter { outline in
                 paths.contains { outline.declared[$0] != nil || outline.properties[$0] != nil }
             })
         }
-        return needs
     }
 
     // MARK: - Properties
@@ -133,7 +136,8 @@ final class StateMachineLookup {
         if open.isCertain {
             return StateMachineNeeds.Property(property: open, host: host, home: home, stateType: nil)
         }
-        for names in properties(at: host + [open.name], in: home, from: search.reader).compactMap(\.type) {
+        // The last clause of an `#if` first, as that is the one that counts within a file.
+        for names in properties(at: host + [open.name], in: home, from: search.reader).compactMap(\.type).reversed() {
             guard let path = resolve(names, in: host, from: home, with: &search) else { continue }
             let hasStates = declared(at: path, from: home, with: &search).contains(where: \.hasStates)
             // A type that has no states still shows that a guess at the enum was wrong.
@@ -228,22 +232,27 @@ final class StateMachineLookup {
     private func homes(ofPropertyAt path: Path, from reader: Int) -> [Int] {
         guard let first = file(declaring: .property, at: path, from: reader) else { return [] }
         guard first != reader else { return [first] }
-        let distance = sharedFolders(of: first, and: reader)
         let root = Array(path.prefix(1))
         let types = visibleFiles(declaring: .type, at: root, from: reader)
-        let others = (declaring[.property]?[path] ?? []).filter { other in
-            guard other != first, modules.areTogether(other, first),
-                  sharedFolders(of: other, and: reader) == distance else { return false }
+        let others = filesAsNear(as: first, declaring: .property, at: path, from: reader).filter { other in
             // It may extend another type of the same name that only it sees.
-            return file(declaring: .type, at: root, from: other).map(types.contains) ?? types.isEmpty
+            file(declaring: .type, at: root, from: other).map(types.contains) ?? types.isEmpty
         }
         return others.count < Self.maximumHomes ? [first] + others : [first]
     }
 
+    /// The other files of the module of `first` that declare `path` too, and are as near to `reader`.
+    private func filesAsNear(as first: Int, declaring kind: Kind, at path: Path, from reader: Int) -> [Int] {
+        let distance = sharedFolders(of: first, and: reader)
+        return (declaring[kind]?[path] ?? []).filter { other in
+            other != first && modules.areTogether(other, first)
+                && sharedFolders(of: other, and: reader) == distance
+        }
+    }
+
     /// How many folders two files are both in.
     private func sharedFolders(of file: Int, and other: Int) -> Int {
-        let folders = [file, other].map { files[$0].url.deletingLastPathComponent().pathComponents }
-        return zip(folders[0], folders[1]).prefix { $0 == $1 }.count
+        zip(folders[file], folders[other]).prefix { $0 == $1 }.count
     }
 
     private func outlines(of file: Int, from reader: Int) -> [StateMachineOutline] {
@@ -281,9 +290,18 @@ final class StateMachineLookup {
             guard modules.isVisible(file, from: reader, declaring: path.first ?? "", access: access) else {
                 return false
             }
-            // It may extend another type of the same name.
-            return !isNested || self.file(declaring: .type, at: root, from: file) == rootFile
+            return !isNested || isRoot(rootFile, at: root, in: file)
         }
+    }
+
+    /// Whether what `file` declares in the type at `root` is in the one that `rootFile` declares. It may extend
+    /// another type of the same name, or one that several files declare, such as one for each platform.
+    private func isRoot(_ rootFile: Int?, at root: Path, in file: Int) -> Bool {
+        let seen = self.file(declaring: .type, at: root, from: file)
+        guard seen != rootFile else { return true }
+        guard let seen, let rootFile, seen != file else { return false }
+        let others = filesAsNear(as: seen, declaring: .type, at: root, from: file)
+        return others.count < Self.maximumHomes && others.contains(rootFile)
     }
 
     private func access(of path: Path, in file: Int) -> ElementAccessibility? {

@@ -34,12 +34,9 @@ struct FileCollectorTests {
         #expect(files.first?.lastPathComponent == "Level0.swift")
     }
 
-    @Test("getFiles(for:) returns a non-existent directory's URL as given")
+    @Test("getFiles(for:) finds nothing at a path to nothing (#343)")
     func getFilesForNonExistentDirectory() {
-        let url = URL(fileURLWithPath: "/nonexistent/path/dir")
-        let files = collector.getFiles(for: url)
-        // Only a directory is enumerated; any other URL, existing or not, is returned as-is.
-        #expect(files == [url])
+        #expect(collector.getFiles(for: URL(fileURLWithPath: "/nonexistent/path/dir")).isEmpty)
     }
 
     // MARK: - getFiles(for paths: [String], in directory: String)

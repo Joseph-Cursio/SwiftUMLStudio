@@ -10,8 +10,11 @@ struct ClassDiagramText {
     /// not known here is listed as well, and fails the scenario, rather than going unnoticed. A block
     /// that isn't closed is listed by its first line.
     let relationships: [String]
+    /// The whole text.
+    let text: String
 
     init(text: String) {
+        self.text = text
         var found: [String] = []
         /// The first line of the block being skipped, and the line that ends it.
         var block: (start: String, end: String)?

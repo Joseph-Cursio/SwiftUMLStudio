@@ -148,7 +148,7 @@ struct CallGraphCanonicalNameTests {
         #expect(CallGraphExtractor.extract(from: Self.ticked).methods
                 == ["Ticked.deep", "Ticked.helper", "Ticked.make", "Ticked.start"])
         #expect(traversed(Self.ticked, from: "Ticked", "start") == [
-            "Ticked.start->Ticked.helper", "Ticked.start->Ticked.make", "Ticked.helper->Ticked.deep"
+            "Ticked.start->Ticked.helper", "Ticked.helper->Ticked.deep", "Ticked.start->Ticked.make"
         ])
     }
 

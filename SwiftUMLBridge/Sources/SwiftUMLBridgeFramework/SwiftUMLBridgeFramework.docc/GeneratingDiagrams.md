@@ -29,6 +29,10 @@ convenience, which defaults to a ``BrowserPresenter``:
 await generator.generate(for: ["Sources/"])
 ```
 
+A PlantUML diagram too big for a web address isn't opened, and only the log says so. A whole
+library's class diagram is usually too big: set ``Configuration/format`` to `.svg`, or check
+first with ``PlantTextURL/url(for:as:)``.
+
 Swap the presenter to print to the console instead:
 
 ```swift

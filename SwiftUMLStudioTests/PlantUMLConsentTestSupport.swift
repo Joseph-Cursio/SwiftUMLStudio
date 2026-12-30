@@ -1,3 +1,4 @@
+import SwiftUMLBridgeFramework
 @testable import SwiftUMLStudio
 
 /// Consent stores kept in memory.
@@ -21,5 +22,13 @@ enum PlantUMLConsentTestSupport {
         case .undecided: break
         }
         return consent
+    }
+
+    /// A PlantUML script too big for a planttext.com address. Its letters are random, as repeated
+    /// ones would compress to a short address.
+    static func tooBigScript() -> SimpleDiagramScript {
+        let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        let name = String((0..<20_000).compactMap { _ in letters.randomElement() })
+        return SimpleDiagramScript(text: "@startuml\nclass \(name)\n@enduml", format: .plantuml)
     }
 }

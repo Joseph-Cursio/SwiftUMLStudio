@@ -96,13 +96,14 @@ extension SyntaxStructure {
     }
 
     func addLinking(context: DiagramContext) {
-        for parent in linkParents() {
+        for parent in context.linkParents(of: self) {
             context.addLinking(item: self, parent: parent.supertype, from: parent.scope)
         }
     }
 
-    /// The parents `addLinking` draws an edge to: inherited types plus macro-synthesised
-    /// conformances, then the supertypes merged extensions carried here (#76). The parser has
+    /// The parents `addLinking` draws an edge to, before a typealias of a composition is split
+    /// (`DiagramContext.linkParents(of:)`): inherited types plus macro-synthesised conformances,
+    /// then the supertypes merged extensions carried here (#76). The parser has
     /// already split a composition `A & B` into its parts, so an `&` left in a name is part of
     /// that one type, as in `Base<any P & Q>`. A carried one that ends where an edge before it
     /// does, as a conformance two `#if` clauses both declare, is left out by
@@ -173,17 +174,10 @@ extension SyntaxStructure {
         guard let kind = element.kind, let name = element.name else { return "" }
         switch kind {
         case .functionMethodInstance:
-            // Detect async/throws from typename field (SourceKitten encodes these in return type)
-            let typeName = element.typename ?? ""
-            let asyncLabel = typeName.contains("async") ? " async" : ""
-            let throwsLabel = typeName.contains("throws") ? " throws" : ""
-            return "\(name)\(asyncLabel)\(throwsLabel)"
+            return "\(name)\(element.effectsLabel)"
 
         case .functionMethodStatic:
-            let typeName = element.typename ?? ""
-            let asyncLabel = typeName.contains("async") ? " async" : ""
-            let throwsLabel = typeName.contains("throws") ? " throws" : ""
-            return "{static} \(name)\(asyncLabel)\(throwsLabel)"
+            return "{static} \(name)\(element.effectsLabel)"
 
         case .varInstance:
             if let typename = element.typename {

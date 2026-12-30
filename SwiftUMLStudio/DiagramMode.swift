@@ -16,6 +16,14 @@ enum DiagramMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Whether the Bridge draws this kind as SVG. It draws state and ER diagrams as Mermaid instead.
+    var hasSVG: Bool {
+        switch self {
+        case .stateMachine, .erDiagram: false
+        case .classDiagram, .sequenceDiagram, .dependencyGraph, .activityDiagram, .componentDiagram: true
+        }
+    }
+
     /// The entitlement this mode needs, or `nil` when it is free.
     ///
     /// The pairing used to live in `ContentView` as six near-identical `if` blocks — one per paid

@@ -30,6 +30,13 @@ extension DiagramViewModel {
         generate()
     }
 
+    /// Switches to SVG, which Studio draws itself at any size, and regenerates as
+    /// ``switchToMermaid()`` does. For the modes where ``DiagramMode/hasSVG`` is true.
+    func switchToSVG() {
+        diagramFormat = .svg
+        generate()
+    }
+
     /// Starts a PlantUML-default build in Mermaid when the user declined planttext.com, so they
     /// are not asked again on every launch.
     ///

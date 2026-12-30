@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   task takes no task-locals, so a run that starts one binds the collector
   inside. Without a collector, notices go to the process-wide list as before,
   which the CLI still drains.
+- **`SourceReadNotices.Kind` says what a notice is about** (#307):
+  `.restOfFileUnread` or `.bracketsReadAsSpaces`. `Kind(notice:)` reads it
+  from a notice's text, which is still a `String`.
 
 ### Changed — Bridge and Studio (build)
 
@@ -97,8 +100,7 @@ do not.
   `SwiftUMLBridge/Specs/Features/class/relationships.feature` says which
   inheritance, conformance, extension and nesting arrows a class diagram
   draws, as PlantUML and Mermaid text, and what the extension settings,
-  excludes, labels and styles change. One scenario is `@wip`: a typealias
-  of a composition isn't followed to its parts (#327).
+  excludes, labels and styles change.
 - **So are sequence calls, SwiftData entities and the choice of files**
   (#321). In `SwiftUMLBridge/Specs/Features`, `sequence/calls.feature` says
   which calls a sequence diagram has and which type each goes to,
@@ -107,6 +109,12 @@ do not.
   `files.include` / `files.exclude` leave in. Writing them turned up bugs,
   which are `@wip` scenarios, and open questions, which are `@undecided`
   (#336–#343).
+- **A page says what the project is for, and what is missing** (#366).
+  `SwiftUMLBridge/Specs/OUTCOMES.md` lists ten things someone should be able
+  to do, the features that serve each, what falls short, and what to work on
+  next. Eight new features cover activity, dependency and component diagrams,
+  what is in a class diagram's boxes, and ER diagrams of Core Data, GRDB and
+  SQLite.swift. Writing them turned up more bugs and questions (#367–#397).
 - **Wall-clock time limits are checked only off CI** (#237). Eight limits
   in `SupertypeEdgeKindCertaintyTests`, `AliasSpelledExtensionScopeTests`
   and `NestedSquareBracketTests` read the wall clock, which counts time
@@ -166,22 +174,187 @@ do not.
   as with `makeCode()`, the property is drawn as `Any`. A model inside a class or
   another model is drawn too. `URL(string:)` and a few more initializers now
   give an optional, and `Set([1])` a `Set<Int>`, not a `Set`.
+- **Without `--package`, a class diagram finds the type of a name written
+  through its module.** `class Sub: ModA.Foo` drew an edge to a new, empty
+  `ModA.Foo` in the text formats and none in SVG, and `extension ModA.Foo` was
+  drawn as an extension of a type outside the diagram, since no file had a
+  module. Where such a name means nothing else, the folder right after
+  `Sources` in a package now stands in for the module: `ModA.Foo` is the `Foo`
+  in `Sources/ModA`, when the file imports ModA or is in it and can see that
+  `Foo`. The edge ends on `Foo`, and so does that of a typealias the file's own
+  target declares for it. OpenAPIKit gains 54 edges this way, such as those of
+  its `OpenAPIKit30.OpenAPI` extensions. Only a folder with a `Package.swift`
+  beside its `Sources` counts, so an Xcode project's groups are not taken for
+  modules. It is read only where no type was found, so no other edge moves. A
+  target whose folder has another name still needs `--package`, and so does
+  merging `extension ModA.Foo` into `Foo` with `--merge-extensions`.
+- **Without `--package`, a class diagram no longer joins source code to a
+  test's type** (#302). A type from a package that wasn't read ended its edges
+  on a test's type of the same name: `extension ASN1ObjectIdentifier` in
+  swift-certificates's `Sources` is of swift-asn1's type, but read together
+  with swift-crypto it was drawn as one of the `ASN1ObjectIdentifier` in
+  swift-crypto's `Tests`. A name written in a `Sources` folder no longer means a
+  type in a package's `Tests` folder, unless its file imports `XCTest`,
+  `Testing`, or a module of the package's own named for a folder the type is
+  in. So `--merge-extensions` no longer adds such an extension's members to the
+  test's box. Nor is a test's typealias followed from there, in sequence and
+  activity diagrams and `deps --types` too. Only SwiftPM's layout is read this way, a
+  `Tests` with a `Sources` beside it that a file was read from.
+- **A PlantUML diagram too big for a web address no longer opens
+  planttext.com.** The address holds the whole diagram, and the CLI opened
+  one of any length: a class diagram of Vapor makes 31,000 characters. Past
+  8,000, the length that RFC 9110 recommends everything support, the command
+  now opens nothing, sends nothing, says what to use instead and exits with
+  status 1. `BrowserPresenter` logs an error and returns.
+  `PlantTextURL.url(for:as:)` is new: it makes the address, or throws
+  `TooLong`. A class diagram of a whole library is usually over the limit,
+  so a script that runs `classdiagram` with the default output may now fail;
+  `--format svg` draws it locally.
+- **State diagrams read `self?.phase = .running` and cases that a condition
+  chooses** (#309). A type that assigned its property only through a weak
+  `self`, or as `phase = isReady ? .running : .idle`, was no candidate, and
+  others lost those transitions without a note. Each case that a conditional,
+  `if` or `switch` expression can give is now a transition. In
+  `phase = switch phase { … }` it starts from the case that it is given in, so
+  such a function gives high confidence. A `switch` over a parameter with the
+  property's name no longer counts as one over the property, unless the
+  parameter is `inout`.
+- **State diagrams read assignments outside a `func`** (#308), such as in the
+  closure of a button in a SwiftUI `body`, in a `didSet` or in a setter. A view
+  that set its `@State` property only there was no candidate, and one that also
+  set it in a function lost those transitions without a note. Their trigger is
+  the name of the property that has the code, as `body`, or `init`, `deinit` or
+  `subscript`. An assignment directly in an initializer still makes none, as it
+  sets the first state. Outside a function, a local variable with the
+  property's name counts only if it is handed on, as in `self.phase = phase`.
+  More enums are candidates now, mostly with low confidence, such as the
+  selected tab of a view. A machine can also get a note that it didn't have,
+  and a state that `body` may leave is no longer final. Its confidence can drop
+  to low, if the new assignments are to the property that stores a computed one
+  or in another file that declares the same type.
+  `StateTransition.isTriggerCalled` is new, and says whether the trigger is
+  shown with `()` after it. A local variable of a function inside an
+  initializer or accessor no longer makes a candidate for a type that has no
+  such property.
 - **State machines are found across files** (#320). The enum, the property and
   the functions that assign it had to be in one file, so an enum in
   `Phase.swift` or an extension in `Job+Start.swift` gave no candidate, or one
   without some of its transitions. Where a name can mean several types, the
-  file's own is meant, and otherwise the nearest by folder that the file can
-  see. An enum of an unrelated type in the file no longer stands in for one in
-  another file. A type and its extensions now count together: an assignment
-  with no known starting state no longer makes the confidence low because it is
-  in another file than the `switch`, and is in the note on what the diagram
-  leaves out.
+  file's own is meant, and otherwise one nested in the property's type, or the
+  nearest by folder that the file can see. An enum of an unrelated type in the
+  file no longer stands in for one in another file. A type and its extensions
+  now count together: an assignment with no known starting state no longer
+  makes the confidence low because it is in another file than the `switch`, and
+  is in the note on what the diagram leaves out.
+- **Mermaid, Nomnoml and SVG class diagrams show a method's `async` and
+  `throws`** (#305), and so does Studio's canvas. Only PlantUML did. They
+  follow the parentheses, as in `load() async throws`, and in Mermaid the `$`
+  of a static method, `make()$ async throws`. Mermaid shows what follows the
+  parentheses after a colon, as it does a return type: `load() : async
+  throws`. As in PlantUML, `rethrows` and `throws(Failure)` read `throws`.
+  The diagram text of any source with such methods changes, and its SVG boxes
+  can be wider. PlantUML output is as before.
+- **A file nested more than 256 levels deep has a warning** (#307). The parser
+  reads nothing past that point, so whatever followed was missing from every
+  diagram, and nothing said so. Each command now prints one line a file on
+  stderr, naming the line and column where reading stopped, and library
+  callers get it through `SourceReadNotices`. The limit is unchanged. A
+  generic `<` counts towards it too, which the user guides left out.
+- **`classdiagram` reads each file once, says when a path is wrong, and filters
+  packages** (#343). A type in a file that two paths reach, as in
+  `classdiagram Sources Sources/App`, was drawn twice; the other commands read
+  such a file once now too. A path to nothing gets a warning on stderr, and the
+  error that there are no Swift files if no other path has any: it gave an empty
+  diagram. With `--package`, `--exclude`, `files.include` and `files.exclude` did
+  nothing. They choose among the files of the package's targets now, so a config
+  file in the current directory can change the diagram of a package, or leave it
+  no Swift files, which is an error. What a left-out file imports still counts.
+- **Sequence diagrams draw more asynchronous calls as asynchronous** (#338).
+  Only a call directly after `await` was. Now one in an `async let` is too, and
+  one that `await` is applied to through parentheses, a tuple, `!`, `?`, a
+  subscript or a property, as in `await items().count`. In
+  `await Task { … }.value` the property is what is waited for, so `Task` stays
+  synchronous. Any other call that the `await` covers, such as `total()` in
+  `await save(total())`, is asynchronous if its method has a body in the source
+  and is declared `async`.
+- **Sequence diagrams leave out calls and types that aren't in the code**
+  (#336). `Self.log()` now goes to the type around it, not to one called
+  `Self`. A call on what a call or a subscript gives, as in
+  `Store.make().save()`, `Store.all[0].save()` or
+  `Text("Hello").font(.title).padding()`, is unresolved: that text was drawn
+  as a type. `Store.init().save()` goes to `Store`, as `Store().save()` does.
+  An enum case in a pattern, such as `case .failed(let code)`, and the
+  condition of an `#if`, such as `os(macOS)`, are no longer calls. In a
+  pattern, a static method written like a case, as in `case State.limit():`,
+  is taken for one and isn't drawn.
+- **Sequence diagrams send calls to the type that has the method** (#336).
+  Three kinds went to the calling type or to a type that doesn't exist:
+  - A bare name was always a method of the caller. `Mailer()` now goes to
+    `Mailer` as `init()`. A closure, as in `completion()` or `self.onSave()`,
+    and a function outside any type, as `print()`, are unresolved. A nested
+    type's call to a static method of the type around it goes there.
+  - `.failed(1)` in `state = .failed(1)` goes to the type of `state`. If the
+    type isn't written near the call, as in `show(.failed(1))`, it is
+    unresolved.
+  - `Store.shared.save()` goes to the type of `shared` and is followed, where
+    it went to a type called `Store.shared`. `FileManager.default` and the like
+    are a `FileManager`. A path whose type isn't told, as in
+    `Logger.network.info()`, is unresolved.
+
+  Diagrams have more participants for it, as each type that is made is one.
+- **Sequence diagrams follow calls between a nested type and its extensions**
+  (#337). A method in `Order`'s body inside `Shop` and one in
+  `extension Shop.Order` didn't find each other, and a call written
+  `Shop.Order.log()` found only the extension's. Now each is followed, also in
+  an extension written through a typealias of `Shop`. A bare call or one to
+  `self` no longer reaches the methods of other types called `Order` as well,
+  if its own type has the method.
+- **Sequence diagrams follow a call with a trailing closure only into the
+  overloads it can call** (#304). `load { }` reached every `load` of the type,
+  also `load(_ count: Int)`, and now only those with a parameter that can take
+  the closure. A type declared in the sources, or a common one such as `Int`,
+  can't. One that isn't known, such as a framework's, may be a function's, so
+  that overload is followed as well. A call that no overload fits, as when the
+  method is a superclass's, was followed into every overload too, and now into
+  none. An argument label is the same with and without backticks.
+- **Sequence diagrams draw calls in the order they run** (#339). If `place()`
+  calls `validate()` and then `charge()`, the calls that `validate()` makes come
+  between the two, where they came below both. `items().sorted().first()` is
+  drawn from `items()` on, where it was from its end, and the calls in a call's
+  arguments come before it. Those in a closure still come after the call that it
+  is passed to, and those in a `defer` now come at the end of the code around
+  it. Which calls are drawn hasn't changed. `CallGraph.traverse` gives its edges
+  in the new order too.
 - **A state diagram starts at the case its property is declared with**
   (#319). With `var phase: Phase = .running` the start marker still pointed
   at the enum's first case. It does so now only if no case can be read
   there, as when an `init` sets the value. A computed property starts as the
   one that stores its value. A property with different values in different
   `#if` clauses or files has a start arrow for each.
+- **`deps --types` draws the edges of nested types, and a generic supertype
+  as its type** (#303). `class Child: Base` inside `enum Outer` had no edge,
+  and now has `Outer.Child --> Outer.Base`. `class IntBox: Box<Int>` ended on
+  a `Box<Int>` of its own, apart from `Box` and with no module label, and now
+  ends on `Box`. Mermaid couldn't read a graph with a supertype such as
+  `Box<[String: Int]>` at all. Graphs get bigger, and Studio's dashboard
+  counts the new relationships. `--exclude` matches a nested type by its own
+  name as well as its full one, so `--exclude CodingKeys` hides every
+  `CodingKeys`. As in class diagrams, `--public-only` goes by a nested type's
+  own access level, and a type is named as it is declared: one in
+  `extension Crate`, after `typealias Crate = Outer`, is `Crate.Deep`, and
+  a supertype written `Outer.Deep` stays a box of its own. One in
+  `extension ModA.Outer` is `ModA.Outer.Added`, also for `--exclude`, but
+  with `--package` every spelling ends on that one box.
+- **A supertype that is a member of a generic type keeps its whole name**
+  (#303). Class diagrams ended `class K: Outer<Int>.Inner<String>` on `Outer`,
+  not on `Outer.Inner`.
+- **Class diagrams follow a typealias of a composition to each part** (#327).
+  After `typealias Person = Named & Aged`, `struct User: Person` had one
+  `inherits` arrow to a `Person` that is no type, and none in SVG. It now has
+  one to `Named` and one to `Aged`, in every format and in `deps --types`.
+  Excluding `Person` hides both. `deps --types` no longer repeats an edge for
+  a type that a clause names twice. A member named through such a typealias,
+  as `Person.Inner`, still isn't followed.
 - **A state machine has a note that names the transitions its diagram leaves
   out** (#315). Once one assignment to a property has a known starting state,
   those without one, in a `default:` or outside the `switch`, aren't drawn,
@@ -525,11 +698,11 @@ do not.
   that type's members; and nothing else reaches a local function or type.
   A call reaches only the overloads its argument labels fit, with a
   defaulted parameter left out or a variadic one, so `load()` no longer
-  draws the calls of `load(_:)`; a call with a trailing closure, or whose
-  labels fit none, still reaches each. Still merged below the entry: a call
-  to a name same-named nested types share, which Swift tells apart by where
-  the call is written. The activity diagram now reads every file to choose,
-  as the sequence diagram does.
+  draws the calls of `load(_:)`. Still merged below the entry: a call
+  that names a type, as `Order.log()`, or a bare one to a method that its own
+  type doesn't declare, when same-named nested types share the name, which
+  Swift tells apart by where the call is written. The activity diagram now
+  reads every file to choose, as the sequence diagram does.
 - **`--entry Svc.run` reaches the type's own body through a typealias whose
   dotted target starts with another typealias or the writer's own module**
   (#239). After `typealias O = Real` and `typealias Svc = O.In`, or
@@ -648,9 +821,7 @@ do not.
   Without `--package` the lookup is as before:
   which same-named `Foo` a file means is then a guess by directory, and
   targets sharing a directory, files an Xcode project compiles into several
-  targets, and files a package excludes all defeat it. Still wrong with
-  `--package`: when the writer's `Foo` has an `X` but the writer's own
-  module adds a nearer one to another `Foo`, the edge ends on that one.
+  targets, and files a package excludes all defeat it.
 - **A public member an extension in the type's own file adds comes before a
   sibling directory's, without `--package`** (#253). With Core's `extension
   Foo { public typealias X = RCore }` in `Foo`'s own file, `class W: Foo.X {}`
@@ -706,6 +877,16 @@ do not.
 
 ### Fixed — Studio
 
+- **The PlantUML preview sends planttext.com no diagram too big for a web
+  address.** Past 8,000 characters it says so in place of the preview, without
+  asking for consent, and offers **Use SVG Instead**. State and ER diagrams
+  have no SVG, so there it offers **Use Mermaid Instead**.
+- **A banner names each file nested too deep to read whole** (#307). **Part of
+  a file is missing from this diagram** shows above the diagram, with the line
+  and column where reading stopped. It shows as well when the state machines or
+  entry points to choose from are all in the unread part, so that there is
+  nothing to draw. The banner for nested `[` read as spaces (#148) stays
+  separate, and now says that a call written that deep can be missing.
 - **The banner above a state diagram also shows the notes on a
   high-confidence machine** (#315), such as the transitions and cases that the
   diagram leaves out. It was only there for medium and low confidence. With
@@ -762,6 +943,17 @@ do not.
   dependency or component diagram, which take a fraction of a class
   diagram's time; and an SVG class diagram's layout and rendering.
 
+### Fixed — Studio (test infrastructure)
+
+- **The end-to-end generation tests run again** (#306). Four tests that take
+  a Swift file to a script had been disabled since March 2026, marked as
+  hanging in `sourcekitd` in the Xcode test host. Only the class diagram test
+  uses `sourcekitd`, and it no longer hangs there. The history test still
+  expected generating to save, which has been the Save button's job since
+  the same month. The tests now all go through the view model, check what is
+  drawn rather than only that something is, and wait for the generation
+  itself rather than a timer. A fifth covers type dependencies.
+
 ### Documentation
 
 - **The docs name the keyword methods `--entry` finds only as declared**
@@ -772,6 +964,11 @@ do not.
   `Keyed.self` draws an empty diagram, as for a method that does not exist. The three places now
   name the exceptions, and `MemberReferenceNameTests` gains rows for `Self`,
   `Protocol` and the escaped `self` and `init`, which no row pinned.
+- **The docs no longer say actors are drawn as classes** (#305). An `actor`
+  has its own `<<actor>>` stereotype in every format. The docs also said class
+  diagrams never show `async` and `throws`. PlantUML did, and now every format
+  does (see Fixed — Bridge). The second #252 entry above loses a "still wrong"
+  note that no longer holds.
 
 ## [1.2.0] — 2026-11-06
 

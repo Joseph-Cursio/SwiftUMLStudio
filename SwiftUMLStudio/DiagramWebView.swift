@@ -20,6 +20,8 @@ struct DiagramWebView: View {
     var consent: PlantUMLConsent = .shared
     /// Offered on the PlantUML consent card; `nil` hides that choice.
     var onUseMermaid: (() -> Void)?
+    /// Offered when the PlantUML diagram is too big for planttext.com; `nil` offers Mermaid instead.
+    var onUseSVG: (() -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var localPage = WebPage()
@@ -36,7 +38,8 @@ struct DiagramWebView: View {
                         script: script,
                         requestedFormat: requestedFormat,
                         consent: consent,
-                        onUseMermaid: onUseMermaid
+                        onUseMermaid: onUseMermaid,
+                        onUseSVG: onUseSVG
                     )
                 }
 

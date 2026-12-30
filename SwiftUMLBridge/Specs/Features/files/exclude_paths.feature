@@ -5,10 +5,10 @@ Feature: Paths, includes and excludes choose the files of a class diagram
   swiftumlbridge classdiagram Sources Tests reads the Swift files in both folders. files.include and files.exclude in
   the configuration choose among them, and --exclude on the command line stands in for files.exclude. Only classdiagram
   does this: the other commands read every file in their paths. With --package, classdiagram reads the files of the
-  package's targets, and today none of these change that (https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/343).
+  package's targets instead of those in the paths, and includes and excludes choose among them.
 
-  Paths and patterns start at the working directory, unless they start with / or ~. Includes choose only among the files
-  in the working directory. A pattern can have wildcards:
+  Paths and patterns start at the working directory, unless they start with / or ~. Without --package, includes choose
+  only among the files in the working directory. A pattern can have wildcards:
 
     Main*.swift       * is anything within one name
     Sources/**        ** is anything, over any number of folders
@@ -49,20 +49,18 @@ Feature: Paths, includes and excludes choose the files of a class diagram
         | Sources/App/Main.swift |
         | Tests/MainTests.swift  |
 
-    # Today it is read once for each path, and the diagram has its types twice.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/343
-    @wip
     Scenario: A file that is in two paths is read once
       Then the files read from "Sources/App Sources/App/Main.swift" are:
         | file                         |
         | Sources/App/Main.swift       |
         | Sources/App/Views/Home.swift |
 
-    # Today it is taken for a file, and the diagram is empty, where the command should say that there are no files.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/343
-    @wip
+    # The command warns about the path, and fails if the others have no files either.
     Scenario: A path to nothing has no files
       Then no files are read from "Sources/Missing"
+      And the files read from "Sources/Missing Tests" are:
+        | file                  |
+        | Tests/MainTests.swift |
 
     # In a folder, only files that end in .swift are read.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/343

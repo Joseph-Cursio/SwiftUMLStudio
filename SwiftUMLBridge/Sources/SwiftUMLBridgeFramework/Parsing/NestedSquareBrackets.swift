@@ -231,21 +231,7 @@ enum NestedSquareBrackets {
         for offset in scanner.blanked {
             bytes[offset] = UInt8(ascii: " ")
         }
-        SourceReadNotices.record(notice(file: file, source: source, offset: first))
+        SourceReadNotices.record(.bracketsReadAsSpaces, file: file, source: source, offset: first)
         return String(bytes: bytes, encoding: .utf8) ?? source
-    }
-
-    /// The notice for a source whose first `[` past the limit is at UTF-8 `offset`.
-    private static func notice(file: URL?, source: String, offset: Int) -> String {
-        var line = 1
-        var lineStart = 0
-        for (position, byte) in source.utf8.prefix(offset).enumerated() where byte == UInt8(ascii: "\n") {
-            line += 1
-            lineStart = position + 1
-        }
-        // A column in UTF-8 bytes, as the compiler's diagnostics count it.
-        let place = (file.map { "\($0.path):" } ?? "") + "\(line):\(offset - lineStart + 1)"
-        return "\(place): a `[` nested more than \(limit) deep in other `[`. It and each such `[` after it "
-            + "in the file were read as spaces, with their `]`, as each one doubles the time a parse takes"
     }
 }

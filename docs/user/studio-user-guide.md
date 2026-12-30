@@ -310,7 +310,7 @@ If the SVG layout fails for a class diagram or dependency graph, the canvas plac
 
 You can switch formats after generation — click **Generate** again to re-render in the new format. The format picker exposes all four cases, and the active script's `format` field controls which renderer is used in the preview pane.
 
-In Explorer Mode, the format is not exposed — the app uses the build's default for the visual preview (PlantUML in the direct download build, Mermaid in the App Store build). A PlantUML preview asks before anything is sent, exactly as in Developer Mode, and **Use Mermaid Instead** is how Explorer switches to a local format.
+In Explorer Mode, the format is not exposed — the app uses the build's default for the visual preview (PlantUML in the direct download build, Mermaid in the App Store build). A PlantUML preview asks before anything is sent, exactly as in Developer Mode, and **Use Mermaid Instead** is how Explorer switches to a local format. A diagram too big for planttext.com isn't asked about: the preview says so and offers **Use SVG Instead**.
 
 ### PlantUML Sends Your Diagram Source to a Third Party
 
@@ -335,6 +335,12 @@ diagram type — the preview shows a card describing the upload instead:
 - **Use Mermaid Instead** switches the diagram to Mermaid, which renders
   locally, and remembers that too: a build that defaults to PlantUML starts in
   Mermaid on the next launch. Picking PlantUML again later shows the card again.
+
+A diagram too big for a web address, longer than 8,000 characters once
+encoded, is never sent, whatever you answered. The preview says **Too Big for
+planttext.com** and offers **Use SVG Instead**, which is drawn on your Mac at
+any size. State and ER diagrams have no SVG, so there it offers **Use Mermaid
+Instead**.
 
 Generating PlantUML is local, so **Export** (in either mode) and Developer
 Mode's **Markup** tab work without agreeing to anything. The card appears in
@@ -586,7 +592,7 @@ A conformance to a protocol the sources do not declare, such as `Codable`, is la
 
 The SVG canvas draws a conformance like inheritance, with a solid line and a hollow triangle. The exception is a supertype that an extension adds, which is dashed with an open arrowhead. An extension's box also has a dashed edge with an open arrowhead to the type it extends, as the `<..` arrow does, so the layout places each extension above its type. The canvas draws no edge to a type the diagram does not declare, so `struct User: Codable` alone is a lone `User` box, and an extension of `String` has no edge.
 
-Stereotypes identify the Swift construct: `<<class>>`, `<<struct>>`, `<<protocol>>`, `<<enum>>`, `<<extension>>`.
+Stereotypes identify the Swift construct: `<<class>>`, `<<struct>>`, `<<protocol>>`, `<<enum>>`, `<<actor>>`, `<<extension>>`.
 
 ### Sequence Diagram
 
@@ -595,7 +601,7 @@ Participants are the types involved in the call chain. Each arrow is a call:
 | Arrow | Meaning |
 |---|---|
 | `->` (PlantUML) / `->>` (Mermaid) | Synchronous call |
-| `->>` (PlantUML) / `-->>` (Mermaid) | `await`-prefixed (async) call |
+| `->>` (PlantUML) / `-->>` (Mermaid) | Async call (`await` or `async let`) |
 
 Calls that cannot be resolved statically (e.g., `dependency.doWork()` where `dependency` is a variable) appear as **notes** in the diagram rather than arrows.
 
@@ -623,7 +629,7 @@ The diagram starts at the entry method and flows through its body. Decision node
 
 ### State Machine Diagram
 
-Edges are the transitions found in the host type's functions; nodes are the cases of the detected enum that they go between. The start marker points at the case the property is declared with, or at the enum's first case if none can be read there, unless it isn't known which states the transitions start from; they are then drawn from the marker itself. Any other case that no transition uses is left out, and so is the starting one when the marker doesn't point at it. A transition whose starting state is unknown is left out too, if other assignments to the same property have a known one. A banner above the preview names those cases and transitions, and says what the detection is missing if its confidence is medium or low.
+Edges are the transitions found in the host type's functions, closures and accessors; nodes are the cases of the detected enum that they go between. The start marker points at the case the property is declared with, or at the enum's first case if none can be read there, unless it isn't known which states the transitions start from; they are then drawn from the marker itself. Any other case that no transition uses is left out, and so is the starting one when the marker doesn't point at it. A transition whose starting state is unknown is left out too, if other assignments to the same property have a known one. A banner above the preview names those cases and transitions, and says what the detection is missing if its confidence is medium or low.
 
 ### ER Diagram
 
@@ -772,13 +778,9 @@ Toggle this in the Snapshots section of the Explorer sidebar.
 
 **The App Store build cannot load Swift Packages.** It needs calls the App Sandbox forbids. See [App Store and Direct Download Builds](#app-store-and-direct-download-builds) for the full comparison.
 
-**Actors appear as classes.** SourceKit 6.3 on macOS 26 reports `actor` declarations with kind `source.lang.swift.decl.class`. Actor types are included in class diagrams but show the `<<class>>` stereotype.
-
-**`async` and `throws` not shown in class diagrams.** Class diagram member labels omit `async`/`throws` annotations. Sequence diagrams correctly distinguish `await`-wrapped calls with a distinct arrow.
-
 **Variable-receiver calls are unresolved in sequence diagrams.** `dep.doWork()` where `dep` is a local variable or parameter cannot be resolved statically. Such calls appear as notes in the diagram, beside the type that made the call, and are not expanded further.
 
-**A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so nothing after that point, whether declarations, calls or imports, appears in any diagram. The parse still completes, and what came before it is drawn.
+**A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so no declaration, call or import after that point is in any diagram. The parse still completes, and what came before it is drawn. When the code nested that deep is itself a type, the unread text can show up as part of that type. A generic `<` counts as a level, but a chain of `<` alone is read whole: reading stops only at another kind of nesting inside it. When that happens to a selected file, a banner above the diagram, **Part of a file is missing from this diagram**, lists each such file with the line and column where reading stopped.
 
 **A `[` nested more than 10 deep in other `[` is read as a space.** In a chain of `[` such as `[[[1]]]` or `[[[Int]]]`, SwiftParser (since swift-syntax 602) and SourceKit take time that doubles with each `[`: a 26-deep chain took 14 s, and a 248-deep one never finished. So each `[` nested more than 10 deep, and the `]` that closes it, is read as a space, and the rest of the file is read as usual. A type written that deep shows spaces where those brackets were. When a selected file was read so, a banner above the diagram, **Deeply nested brackets read as spaces**, lists each such file with the line and column of its first cut bracket.
 

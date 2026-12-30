@@ -98,6 +98,13 @@ extension TypeSyntax {
         return composition.elements.flatMap(\.type.conformedTypes)
     }
 
+    /// The parts of the composition this type is (`conformedTypes`), `nil` for any other type: `P`
+    /// and `Q` for `P & Q`, and none for `~Copyable`, which stands alone as it does in one.
+    var compositionParts: [TypeSyntax]? {
+        let type = conformedType
+        return type.is(CompositionTypeSyntax.self) || type.is(SuppressedTypeSyntax.self) ? type.conformedTypes : nil
+    }
+
     /// Whether this type is a framework's `name`, written bare or with that framework's `module`:
     /// `names("Model", bareOrIn: "SwiftData")` is true for `Model` and `SwiftData.Model`, also
     /// spelt `` `SwiftData`.`Model` `` or `SwiftData . Model`, and false for `MyKit.Model`, for a
@@ -148,11 +155,11 @@ extension ExprSyntax {
         switch self.as(ExprSyntaxEnum.self) {
         case .declReferenceExpr(let reference):
             let name = reference.baseName.expressionName
-            return name.first?.isUppercase == true ? name : nil
+            return name.isTypeName ? name : nil
 
         case .memberAccessExpr(let member):
             let name = member.declName.baseName.canonicalName
-            guard name.first?.isUppercase == true, let base = member.base?.typeReferenceName else { return nil }
+            guard name.isTypeName, let base = member.base?.typeReferenceName else { return nil }
             return base + "." + name
 
         case .genericSpecializationExpr(let specialized):
@@ -201,4 +208,9 @@ private extension Sequence where Element: SyntaxProtocol {
         let parts = map(\.singleLineDescription).filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
+}
+
+private extension String {
+    /// Whether it is written as a type's name is: `Filter`, or `_Filter`.
+    var isTypeName: Bool { first { $0 != "_" }?.isUppercase == true }
 }

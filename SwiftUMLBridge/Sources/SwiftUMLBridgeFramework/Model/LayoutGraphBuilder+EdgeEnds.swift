@@ -20,6 +20,10 @@ extension LayoutGraphBuilder {
         /// (`TypeLookup.extendedType(named:from:isSugared:depth:)`); the extension itself when the
         /// diagram draws no such type.
         case extended(ObjectIdentifier, name: String, scope: Scope, isSugared: Bool)
+        /// Where the extension's own edge ends: as `extended`, or on a type that only its target's
+        /// folder tells (`TypeLookup.typeInFolder(named:from:)`). The types nested in such an
+        /// extension hang off its box, which `mergeExtensions` keeps.
+        case extensionEdge(ObjectIdentifier, name: String, scope: Scope, isSugared: Bool)
     }
 
     /// The type an extension extends, as the extension writes it: what
@@ -86,6 +90,8 @@ extension LayoutGraphBuilder {
         private(set) var aliasNames: Set<String> = []
         /// The last component of each name in `aliasNames`, the name a typealias is written by.
         private(set) var aliasLastComponents: Set<String> = []
+        /// The last component of the name of each typealias of a composition (`composition(named:from:)`).
+        private(set) var compositionLastComponents: Set<String> = []
         /// The names that may be a member a superclass declares, so another costs no lookup of one
         /// (`inheritedMember(_:from:depth:readingModules:)`).
         var inheritableNames = InheritableNames()
@@ -94,6 +100,11 @@ extension LayoutGraphBuilder {
         private(set) var superclasses = EnclosingTypes()
         /// A qualifier must name one of these modules to be read as a module (#124).
         private(set) var modules = ModuleQualifiers()
+        /// The test folders of files of no known module, whose types source code never means (#302).
+        var testFolders = TestFolders()
+        /// The modules that files of no known module seem to be in, for a name the lookup finds no
+        /// type for (`typeInFolder(named:from:)`).
+        let moduleFolders = ModuleFolders()
         /// The nested types the items do not list, as while nested types are hidden, and their
         /// typealiases, by full name (`unlistedMembers(of:named:)`). Never what a name means:
         /// only whether an extension is of a project type goes by them.
@@ -135,7 +146,10 @@ extension LayoutGraphBuilder {
             }
             if declared.aliasTarget != nil {
                 aliasNames.insert(name)
-                aliasLastComponents.insert(String(name.split(separator: ".").last ?? Substring(name)))
+                aliasLastComponents.insert(InheritableNames.lastPart(of: name))
+            }
+            if declared.compositionParts != nil {
+                compositionLastComponents.insert(InheritableNames.lastPart(of: name))
             }
             if !declared.isExtension {
                 inheritableNames.record(declared, named: name)
@@ -380,7 +394,7 @@ extension LayoutGraphBuilder {
         /// `declared` with its types before its typealiases, as they are recorded under one name, so
         /// a type still comes before a typealias among equals gathered under several.
         private func typesFirst(_ declared: [Declared]) -> [Declared] {
-            declared.filter { $0.aliasTarget == nil } + declared.filter { $0.aliasTarget != nil }
+            declared.filter { $0.kind != .typealias } + declared.filter { $0.kind == .typealias }
         }
     }
 }

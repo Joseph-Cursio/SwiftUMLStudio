@@ -3,12 +3,13 @@
 
 Feature: A sequence diagram draws the calls that a method makes
   swiftumlbridge sequence --entry Type.method draws the calls in a method, then those in the methods that it calls, and
-  so on. The source isn't compiled, so which type a call goes to is told from how the call is written.
+  so on. The source isn't compiled, so which type a call goes to is told from how the call is written, and from what the
+  source declares.
 
   The tables list every call. "to" is the type that the call goes to, or ? if that can't be told. The diagram then has a
   note, "Unresolved", beside the type that makes the call, and no arrow.
 
-  Rule: A call goes to the type that it is written with
+  Rule: A call goes to the type that the source tells
 
     Scenario: A call to self, with or without its name, goes to the same type
       Given the Swift source:
@@ -56,7 +57,7 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to     | call   |
         | Order | Mailer | send() |
 
-    Scenario: A call to a value isn't resolved, even if the source says what its type is
+    Scenario: A call to a variable or an own property isn't resolved, even if the source says what its type is
       Given the Swift source:
         """swift
         struct Mailer { func send() {} }
@@ -92,13 +93,10 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Order.place are:
         | from  | to    | call      |
         | Order | ?     | pack()    |
-        | Order | ?     | rounded() |
         | Order | Order | total()   |
+        | Order | ?     | rounded() |
         | Order | ?     | log()     |
 
-    # Store.make() starts with a capital, so today it is taken for the name of a type, and is a participant of its own.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @wip
     Scenario: A call to the result of a type's method isn't resolved either
       Given the Swift source:
         """swift
@@ -111,13 +109,10 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call   |
-        | Order | ?     | save() |
         | Order | Store | make() |
         | Order | ?     | save() |
+        | Order | ?     | save() |
 
-    # Self is the type around the call, as self is. Today it is drawn as a type of its own, called Self.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @wip
     Scenario: A call to Self goes to the same type
       Given the Swift source:
         """swift
@@ -130,35 +125,53 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to    | call  |
         | Order | Order | log() |
 
-    # The name could be that of a method, an initializer, a function outside any type or a closure. All are drawn as
-    # methods of the type that calls them.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @undecided
-    Scenario: A bare name is taken for a method of the same type
+    Scenario: A type's name calls its initializer
+      Given the Swift source:
+        """swift
+        struct Mailer { func send() {} }
+        struct Order {
+            func place() { Mailer().send() }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to     | call   |
+        | Order | Mailer | init() |
+        | Order | Mailer | send() |
+
+    Scenario: A closure and a function outside any type aren't methods
       Given the Swift source:
         """swift
         func log() {}
-        struct Mailer { func send() {} }
         struct Order {
+            var onSend: () -> Void
             func place(completion: () -> Void) {
                 log()
-                Mailer().send()
+                print("placed")
+                onSend()
                 completion()
             }
         }
         """
       Then the calls from Order.place are:
-        | from  | to     | call         |
-        | Order | Order  | log()        |
-        | Order | Mailer | send()       |
-        | Order | Order  | Mailer()     |
-        | Order | Order  | completion() |
+        | from  | to | call         |
+        | Order | ?  | log()        |
+        | Order | ?  | print()      |
+        | Order | ?  | onSend()     |
+        | Order | ?  | completion() |
 
-    # A name with only a dot in front belongs to the type that is expected there, here State. It is drawn as the
-    # caller's own, and followed if the caller has a method of that name.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @undecided
-    Scenario: A name that starts with a dot is taken for a method of the same type
+    # Order can have it from a type that isn't in the source, such as a superclass.
+    Scenario: A bare name that the source doesn't declare is taken for a method of the same type
+      Given the Swift source:
+        """swift
+        class Order: Form {
+            func place() { validate() }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call       |
+        | Order | Order | validate() |
+
+    Scenario: A name that starts with a dot belongs to the type that is expected
       Given the Swift source:
         """swift
         enum State { case failed(Int) }
@@ -169,11 +182,22 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call     |
-        | Order | Order | failed() |
+        | Order | State | failed() |
 
-    # .failed(let code) is a pattern. Today it is drawn as a call to a method failed().
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @wip
+    Scenario: A name that starts with a dot isn't resolved if its type isn't written near it
+      Given the Swift source:
+        """swift
+        enum State { case failed(Int) }
+        struct Order {
+            func place() { show(.failed(1)) }
+            func show(_ state: State) {}
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call     |
+        | Order | ?     | failed() |
+        | Order | Order | show()   |
+
     Scenario: A pattern isn't a call
       Given the Swift source:
         """swift
@@ -189,11 +213,24 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to    | call   |
         | Order | Order | show() |
 
-    # Store.shared is a value, and is read as a type nested in Store since Store starts with a capital. So its methods
-    # aren't followed: save() makes a call, which isn't drawn.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @undecided
-    Scenario: A shared instance is drawn as a type
+    # Swift calls limit() to have a value to compare with.
+    Scenario: A value to compare with in a pattern can be a call
+      Given the Swift source:
+        """swift
+        enum State { case failed(Int) }
+        struct Order {
+            var state: State
+            func place() {
+                if case .failed(limit()) = state { retry() }
+            }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call    |
+        | Order | Order | limit() |
+        | Order | Order | retry() |
+
+    Scenario: A call on a shared instance goes to its type, and is followed
       Given the Swift source:
         """swift
         struct Store {
@@ -205,11 +242,29 @@ Feature: A sequence diagram draws the calls that a method makes
         }
         """
       Then the calls from Order.place are:
-        | from  | to           | call   |
-        | Order | Store.shared | save() |
+        | from  | to    | call    |
+        | Order | Store | save()  |
+        | Store | Disk  | write() |
 
-    # A type is a participant under the name that each call has for it, so one type can be two. Nor is a call by the
-    # whole name followed: see "A nested type's methods are followed" below.
+    Scenario: A call on another property of a type goes to the property's type
+      Given the Swift source:
+        """swift
+        struct Store {
+            static let archive: Archive = open()
+        }
+        struct Order {
+            func place() {
+                Store.archive.save()
+                Logger.network.info()
+            }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to      | call   |
+        | Order | Archive | save() |
+        | Order | ?       | info() |
+
+    # A type is a participant under the name that each call has for it, so one type can be two.
     # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/337
     @undecided
     Scenario: A nested type is drawn under each name that it is called by
@@ -231,7 +286,7 @@ Feature: A sequence diagram draws the calls that a method makes
 
   Rule: Every call in the method's body is drawn
 
-    Scenario: A call comes before those in its arguments
+    Scenario: The calls in a call's arguments come before it, as they run first
       Given the Swift source:
         """swift
         struct Order {
@@ -240,15 +295,11 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call     |
-        | Order | Order | charge() |
-        | Order | Order | total()  |
         | Order | Order | items()  |
+        | Order | Order | total()  |
+        | Order | Order | charge() |
 
-    # That is the reverse of the source, and of the order in which they run. A call is also drawn before those in its
-    # arguments, as above, which run first.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/339
-    @undecided
-    Scenario: A chain of calls is drawn from its end
+    Scenario: A chain of calls is drawn from its start
       Given the Swift source:
         """swift
         struct Order {
@@ -257,9 +308,39 @@ Feature: A sequence diagram draws the calls that a method makes
         """
       Then the calls from Order.place are:
         | from  | to    | call     |
-        | Order | ?     | first()  |
-        | Order | ?     | sorted() |
         | Order | Order | items()  |
+        | Order | ?     | sorted() |
+        | Order | ?     | first()  |
+
+    Scenario: The calls in a closure come after the call that it is passed to
+      Given the Swift source:
+        """swift
+        struct Order {
+            func place() { retry(times()) { pack() } }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call    |
+        | Order | Order | times() |
+        | Order | Order | retry() |
+        | Order | Order | pack()  |
+
+    Scenario: The calls in a defer come at the end
+      Given the Swift source:
+        """swift
+        struct Order {
+            func place() {
+                open()
+                defer { close() }
+                pack()
+            }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call    |
+        | Order | Order | open()  |
+        | Order | Order | pack()  |
+        | Order | Order | close() |
 
     Scenario: Calls in conditions, branches, loops and closures count
       Given the Swift source:
@@ -299,9 +380,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Order | log()    |
         | Order | Order | charge() |
 
-    # os(macOS) is a question to the compiler. Today it is drawn as a call to a method os(), and canImport() likewise.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/336
-    @wip
     Scenario: The condition of an #if isn't a call
       Given the Swift source:
         """swift
@@ -341,11 +419,8 @@ Feature: A sequence diagram draws the calls that a method makes
         | Mailer | Mailer | connect() |
         | Mailer | Socket | open()    |
 
-    # Today a type's own body has its methods under Order, and an extension or a call by the whole name has them under
-    # Shop.Order, so neither finds the other's: pack() isn't followed here, nor log(). Whether the arrows should say
-    # Order or Shop.Order is open.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/337
-    @wip
+    # The calls in a method come from its type under the name that the call to the method has for it. So Order is two
+    # participants here: see "A nested type is drawn under each name that it is called by" above.
     Scenario: A nested type's methods are followed, whichever name they are written with
       Given the Swift source:
         """swift
@@ -363,16 +438,55 @@ Feature: A sequence diagram draws the calls that a method makes
         }
         """
       Then the calls from Shop.Order.place are:
-        | from  | to      | call    |
-        | Order | Order   | pack()  |
-        | Order | Order   | log()   |
-        | Order | Box     | close() |
-        | Order | Console | show()  |
+        | from       | to         | call    |
+        | Order      | Order      | pack()  |
+        | Order      | Box        | close() |
+        | Order      | Shop.Order | log()   |
+        | Shop.Order | Console    | show()  |
 
-    # A sequence diagram is read as time going down, but check() runs before charge() here.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/339
+    Scenario: Of two types with the same name, a call to self stays in its own
+      Given the Swift source:
+        """swift
+        struct Order {
+            func pack() { Bag.close() }
+        }
+        enum Shop {
+            struct Order {
+                func place() { pack() }
+                func pack() { Box.close() }
+            }
+        }
+        """
+      Then the calls from Shop.Order.place are:
+        | from  | to    | call    |
+        | Order | Order | pack()  |
+        | Order | Box   | close() |
+
+    # Swift calls the one in Shop. A type can also be found through a typealias or a superclass, which isn't told apart.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/304
     @undecided
-    Scenario: The calls of a method come together, before those of the methods that it calls
+    Scenario: Of two types with the same name, a call to that name is followed into both
+      Given the Swift source:
+        """swift
+        struct Order {
+            static func log() { Console.show() }
+        }
+        enum Shop {
+            struct Order {
+                static func log() { Till.print() }
+            }
+            struct Cart {
+                func pay() { Order.log() }
+            }
+        }
+        """
+      Then the calls from Shop.Cart.pay are:
+        | from  | to      | call    |
+        | Cart  | Order   | log()   |
+        | Order | Console | show()  |
+        | Order | Till    | print() |
+
+    Scenario: The calls of a method come right after the call to it
       Given the Swift source:
         """swift
         struct Order {
@@ -387,8 +501,8 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Order.place are:
         | from  | to    | call       |
         | Order | Order | validate() |
-        | Order | Order | charge()   |
         | Order | Order | check()    |
+        | Order | Order | charge()   |
         | Order | Order | pay()      |
 
     Scenario: Calls are followed three deep, or as deep as --depth says
@@ -430,8 +544,8 @@ Feature: A sequence diagram draws the calls that a method makes
       Then the calls from Order.place at depth 9 are:
         | from  | to    | call    |
         | Order | Order | retry() |
-        | Order | Order | retry() |
         | Order | Order | place() |
+        | Order | Order | retry() |
 
     Scenario: A function inside the method is followed too
       Given the Swift source:
@@ -480,9 +594,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Order | pay()      |
         | Order | Order | transfer() |
 
-    # A trailing closure has no label, so today both overloads are followed, and transfer() is drawn as well.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/304
-    @wip
     Scenario: A trailing closure tells which overload is called too
       Given the Swift source:
         """swift
@@ -543,7 +654,7 @@ Feature: A sequence diagram draws the calls that a method makes
         | from  | to     | call   |
         | Order | Mailer | init() |
 
-  Rule: A resolved call with await in front has an asynchronous arrow
+  Rule: A resolved call that is waited for has an asynchronous arrow
 
     # The diagram has a note for a call that isn't resolved, which doesn't say whether it is asynchronous.
     Scenario: With and without await
@@ -565,9 +676,6 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Mailer | send()     | yes   |
         | Order | ?      | start()    |       |
 
-    # Today only a call that comes directly after await is asynchronous, so these are all drawn as synchronous.
-    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/338
-    @wip
     Scenario: Other ways to write an asynchronous call
       Given the Swift source:
         """swift
@@ -584,6 +692,39 @@ Feature: A sequence diagram draws the calls that a method makes
         | Order | Order | charge()   | yes   |
         | Order | Order | validate() | yes   |
         | Order | Order | items()    | yes   |
+
+    # await is for save(), and says only that something in the rest of the expression may be asynchronous too.
+    Scenario: A call in an argument is asynchronous if its method is
+      Given the Swift source:
+        """swift
+        struct Order {
+            func place() async {
+                await save(total(), number())
+            }
+            func total() async -> Int { 1 }
+            func number() -> Int { 2 }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call     | async |
+        | Order | Order | total()  | yes   |
+        | Order | Order | number() |       |
+        | Order | Order | save()   | yes   |
+
+    # The value of the task is waited for. The call that starts the task returns at once.
+    Scenario: Waiting for a property of a new instance
+      Given the Swift source:
+        """swift
+        struct Order {
+            func place() async {
+                await Task.detached { pack() }.value
+            }
+        }
+        """
+      Then the calls from Order.place are:
+        | from  | to    | call       | async |
+        | Order | Task  | detached() |       |
+        | Order | Order | pack()     |       |
 
   Rule: A diagram starts from a method that has a body, in a type
 

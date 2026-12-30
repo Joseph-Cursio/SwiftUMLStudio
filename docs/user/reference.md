@@ -105,6 +105,12 @@ The default subcommand is `classdiagram`. Running `swiftumlbridge` with no verb 
 warning: Sources/Grid.swift:2:25: a `[` nested more than 10 deep in other `[`. It and each such `[` after it in the file were read as spaces, with their `]`, as each one doubles the time a parse takes
 ```
 
+**Code nested more than 256 levels deep.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` around a piece of code. Past that it reads nothing more of the file as code, so no type, call or import that follows is in any diagram, and what came before is drawn. When the code nested that deep is itself a type, the unread text can show up as part of that type. A generic `<` counts as a level, but a chain of `<` alone is read whole: reading stops only at another kind of nesting inside it. Every subcommand then writes one line for each such file, in the same way, with the line and column where reading stopped:
+
+```
+warning: Sources/Table.swift:2:523: code nested more than 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` around it. The rest of the file, from here on, was not read as code, so the types, calls and imports in it are missing from the diagram
+```
+
 ---
 
 ### Formats by Subcommand
@@ -142,9 +148,22 @@ With `--output browser` (the default) or `browserImageOnly`, where the diagram g
 
 | Produced | Browser output |
 |---|---|
+| PlantUML | Opened at planttext.com, or not at all when the diagram is [too big](#diagrams-too-big-for-planttextcom) |
 | SVG document | Written to `diagram.svg` in the temporary directory, replacing any earlier one, and opened with the app macOS has registered for `.svg` files |
 | Nomnoml (`classdiagram`, `deps`) | Opened at nomnoml.com |
 | Mermaid fallback from `--format nomnoml` (`sequence`, `activity`, `state`, `er`, `component`) or `--format svg` (`state`, `er`) | Opened at mermaid.live, as with `--format mermaid` |
+
+#### Diagrams too big for planttext.com
+
+A planttext.com address holds the whole diagram. When it would be longer than 8,000 characters, the command opens nothing, sends nothing, and exits with status 1:
+
+```
+Error: The diagram is too big for planttext.com: its address would have 27668 characters, and the limit is 8000. Nothing was opened or sent. Use --format svg to draw it on this Mac, or --output consoleOnly to print it.
+```
+
+For `state` and `er`, which have no SVG, the message names `--format mermaid` instead. The address holds compressed text, so the limit is often reached at 25,000 to 40,000 characters of PlantUML: a class diagram of a whole library is usually over it, and a `deps` graph rarely is.
+
+RFC 9110 recommends that everything on the web support addresses of at least 8,000 bytes, and web servers' own defaults are close to that. What planttext.com accepts isn't documented. Up to v1.2.0 there was no limit, and the browser opened an address of any length.
 
 ---
 
@@ -160,18 +179,18 @@ swiftumlbridge classdiagram [<paths>...] [options]
 
 | Argument | Type | Description |
 |---|---|---|
-| `<paths>...` | `[String]` | Zero or more paths to `.swift` files or directories to scan recursively. Defaults to the current directory. Ignored when `files.include` patterns are set in the config file. |
+| `<paths>...` | `[String]` | Zero or more paths to `.swift` files or directories to scan recursively. Defaults to the current directory. A file that several paths reach is read once, and a path to nothing gets a warning. Ignored when `files.include` patterns are set in the config file. |
 
 **Options:**
 
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `--config <path>` | `String?` | `nil` | Path to a custom `.swiftumlbridge.yml` file. When omitted, looks for `.swiftumlbridge.yml` in the current directory, then uses the built-in defaults. A file that cannot be used stops the run or is ignored with a warning; see [Configuration File Schema](#configuration-file-schema). |
-| `--exclude <path>...` | `[String]` | `[]` | File or directory paths to exclude. Takes precedence over positional path arguments. May be specified multiple times. |
+| `--exclude <path>...` | `[String]` | `[]` | File or directory paths or [patterns](#glob-pattern-syntax) to exclude, taken from the current directory, also with `--package`. Takes precedence over positional path arguments. May be specified multiple times. |
 | `--format <format>` | `DiagramFormat?` | `plantuml` | Diagram language. One of: `plantuml`, `mermaid`, `nomnoml`, `svg`. All four are native. Overrides the `format` field in the config file. See [Formats by Subcommand](#formats-by-subcommand). |
 | `--output <output>` | `ClassDiagramOutput?` | `browser` | Output destination. One of: `browser`, `browserImageOnly`, `consoleOnly`. |
 | `--sdk <path>` | `String?` | `nil` | macOS SDK path. With it, a stored property with no written type shows the type Swift infers (`var count = 0` is `~count : Int`); without it, only written types show. Each file is typechecked alone, so a type declared in another file stays unwritten. Typically `$(xcrun --show-sdk-path -sdk macosx)`. See [User Guide → Using an SDK Path](user-guide.md#using-an-sdk-path). |
-| `--package <path>` | `String?` | `nil` | Path to a `Package.swift` directory. Activates module-aware mode: each type is tagged with its SPM target and rendered with an additional module stereotype. Overrides positional `<paths>` arguments. A relative path is read against the current directory, with each `..` removed by text as `cd` reads it, so `../MyPackage` works from a sibling directory. |
+| `--package <path>` | `String?` | `nil` | Path to a `Package.swift` directory. Activates module-aware mode: each type is tagged with its SPM target and rendered with an additional module stereotype. Overrides positional `<paths>` arguments; `files.include`, `files.exclude` and `--exclude` choose among the files of the package's targets. A relative path is read against the current directory, with each `..` removed by text as `cd` reads it, so `../MyPackage` works from a sibling directory. |
 | `--show-extensions` | Flag | — | Show all extensions as separate nodes (overrides config file). |
 | `--merge-extensions` | Flag | — | Fold extension members into parent type nodes, and draw the conformances extensions declare from them (overrides config file). |
 | `--hide-extensions` | Flag | — | Remove all extensions from the diagram (overrides config file). |
@@ -180,7 +199,7 @@ swiftumlbridge classdiagram [<paths>...] [options]
 
 **Extension flags override `elements.showExtensions`.** If more than one is passed, the last one wins. With none, the config file decides, and without that key, extensions are shown as separate nodes.
 
-If the paths and the `files.include` / `files.exclude` / `--exclude` filters leave no Swift files, the command fails with an error.
+If the paths or the package, and the `files.include` / `files.exclude` / `--exclude` filters, leave no Swift files, the command fails with an error.
 
 **Examples:**
 
@@ -211,6 +230,9 @@ swiftumlbridge classdiagram Sources/ --merge-extensions
 # Module-aware diagram driven by an SPM package — each type is tagged with
 # its owning target. Positional <paths> are ignored when --package is set.
 swiftumlbridge classdiagram --package /path/to/MyPackage
+
+# The same without one target's files, from inside the package
+swiftumlbridge classdiagram --package . --exclude Sources/Mocks
 ```
 
 ---
@@ -250,15 +272,30 @@ swiftumlbridge sequence [<paths>...] --entry Type.method [options]
 
 | Call pattern | Resolved as |
 |---|---|
-| `self.method()` | Same type as caller |
-| `TypeName.method()` (uppercase receiver) | `TypeName` |
+| `self.method()`, `Self.method()` | Same type as caller |
+| `TypeName.method()` (uppercase receiver), `TypeName().method()` | `TypeName` |
+| `TypeName()` | `TypeName`, as `init()` |
+| `TypeName.shared.method()` | The type of `shared` |
+| `.make()`, `.failed(1)` | The type expected there, if it is written near the call |
 | `bareMethod()` (no receiver) | Same type as caller |
+| `print()`, `aFunctionOutsideTypes()` | Unresolved — emitted as a note |
 | `variable.method()` (lowercase receiver) | Unresolved — emitted as a note |
-| Closure / complex expression call | Unresolved — emitted as a note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | Unresolved — emitted as a note |
+| Closure (`completion()`, `self.onSave()`) / complex expression call | Unresolved — emitted as a note |
+
+An enum case in a pattern and the condition of an `#if` aren't calls: see [Call resolution](#call-resolution).
 
 Unresolved calls appear in the diagram as notes rather than arrows and are not expanded further during traversal.
 
-**`await` detection:** Calls wrapped in an `await` expression are marked as async and rendered with a distinct arrow style.
+**Order:** Calls are drawn in the order they run, as far as the source tells. See [Call order](#call-order).
+
+**`await` detection:** These calls are marked as async and rendered with a distinct arrow style:
+
+- The call that `await` is applied to, also when a property or an element of its result is read: `load()` in `await load()`, `await (load())` and `await load().count`. In `await (first(), second())` it is both.
+- The value of an `async let`, in the same way: `async let total = load()`.
+- Any other call that the `await` or `async let` covers, if its method has a body in the source and is declared `async`: `total()` in `await save(total())`.
+
+In `await Task { … }.value` and `await Counter().total` the property is what is waited for, so `Task` and `Counter()` aren't marked. Nor is a method of the calling type that is declared without `async`, if the `await` can be for something else: `size()` in `await (size(), load())` or `await size().value`.
 
 **Examples:**
 
@@ -300,16 +337,16 @@ swiftumlbridge deps [<paths>...] [--modules] [--types] [--public-only] [--exclud
 |---|---|---|
 | `--modules` | `Bool` | Generate a module-level graph from import statements. Takes precedence over `--types` when both are set. |
 | `--types` | `Bool` | Generate a type-level graph from inheritance and conformance relationships. This is the default when neither flag is set. |
-| `--public-only` | `Bool` | Include only `open` and `public` types. Types mode only; has no effect in modules mode. |
+| `--public-only` | `Bool` | Include only `open` and `public` types, a nested type by its own access level, as in class diagrams. Types mode only; has no effect in modules mode. |
 
 **Options:**
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `--exclude <pattern>...` | `[String]` | `[]` | Exclude type or module names matching these glob patterns. In modules mode an import edge is dropped when either module matches, and with `--package` an excluded target is left out with its edges. In types mode with `--package`, a pattern also matches a type's name spelled with its module, which is how a split node is drawn, so `--exclude ModA.Base` hides ModA's `Base`, however it is written, and keeps ModB's. Replaces the config file's `elements.exclude` rather than adding to it. May be specified multiple times. |
+| `--exclude <pattern>...` | `[String]` | `[]` | Exclude type or module names matching these glob patterns. A nested type is matched by its own name and by its name with the types around it, so `CodingKeys` hides every nested `CodingKeys`. The full name is the one its declaration has: a type in `extension ModA.Outer` is `ModA.Outer.Added`, not `Outer.Added`. In modules mode an import edge is dropped when either module matches, and with `--package` an excluded target is left out with its edges. In types mode with `--package`, a pattern also matches a type's name spelled with its module, which is how a split node is drawn, so `--exclude ModA.Base` hides ModA's `Base`, however it is written, and keeps ModB's. Replaces the config file's `elements.exclude` rather than adding to it. May be specified multiple times. |
 | `--format <format>` | `DiagramFormat?` | `plantuml` | Diagram language. One of: `plantuml`, `mermaid`, `nomnoml`, `svg`. All four are native, in both `--types` and `--modules` mode. See [Formats by Subcommand](#formats-by-subcommand). |
 | `--output <output>` | `ClassDiagramOutput?` | `browser` | Output destination. One of: `browser`, `browserImageOnly`, `consoleOnly`. |
-| `--package <path>` | `String?` | `nil` | Path to a `Package.swift` directory. Activates module-aware mode: in `--modules` each SPM `target_dependencies` pair becomes an edge (authoritative — system frameworks are excluded); in `--types` each type is tagged with the SPM target that declares it (where two targets declare one name, the one the writer's file means through its imports, as `classdiagram` reads it; when both are edge ends they are two nodes, spelled with their modules as Swift does, `ModA.Base` and `ModB.Base`, the prefix being the module, not an enclosing type; a target's type and a same-named type outside the package, such as Swift's `Identifiable`, are likewise two nodes, the outside one keeping its plain name; an end written with its module, `ModB.Base`, meets ModB's node), rendered as a `<<Module>>` stereotype in PlantUML, Mermaid and Nomnoml, and in SVG as a labelled grouping box around each target's types; in `--modules` each target is labelled with its kind, `<<library>>` or `<<executable>>`, in every format; a type outside the package, one the writer's file sees no project type for, takes the first target, in path order (sorted by byte, so `Sources/Zed` comes before `Sources/app`), that extends it. A supertype written with generic arguments, such as `Repo<String>`, is a node of its own and is not tagged. Overrides `<paths>`. Test targets are excluded. A relative path is read against the current directory, with each `..` removed by text as `cd` reads it, so `../MyPackage` works from a sibling directory. |
+| `--package <path>` | `String?` | `nil` | Path to a `Package.swift` directory. Activates module-aware mode: in `--modules` each SPM `target_dependencies` pair becomes an edge (authoritative — system frameworks are excluded); in `--types` each type is tagged with the SPM target that declares it (where two targets declare one name, the one the writer's file means through its imports, as `classdiagram` reads it; when both are edge ends they are two nodes, spelled with their modules as Swift does, `ModA.Base` and `ModB.Base`, the prefix being the module, not an enclosing type; a target's type and a same-named type outside the package, such as Swift's `Identifiable`, are likewise two nodes, the outside one keeping its plain name; an end written with its module, `ModB.Base`, meets ModB's node), rendered as a `<<Module>>` stereotype in PlantUML, Mermaid and Nomnoml, and in SVG as a labelled grouping box around each target's types; in `--modules` each target is labelled with its kind, `<<library>>` or `<<executable>>`, in every format; a type outside the package, one the writer's file sees no project type for, takes the first target, in path order (sorted by byte, so `Sources/Zed` comes before `Sources/app`), that extends it. Overrides `<paths>`. Test targets are excluded. A relative path is read against the current directory, with each `..` removed by text as `cd` reads it, so `../MyPackage` works from a sibling directory. |
 | `--config <path>` | `String?` | `nil` | Path to a custom `.swiftumlbridge.yml` config file. |
 | `--help` | Flag | — | Print subcommand help and exit. |
 
@@ -392,7 +429,7 @@ swiftumlbridge activity Sources/ --entry MyService.run --config ./configs/diagra
 
 ### state
 
-Detect state machines in Swift source and render the selected one as a state diagram. A state machine is recognized when an `enum` with no associated values is held as a property on another type and assigned in that type's functions. Assignments in a `switch` over the property give the higher confidence levels; see [the user guide](user-guide.md#generating-state-machine-diagrams).
+Detect state machines in Swift source and render the selected one as a state diagram. A state machine is recognized when an `enum` with no associated values is held as a property on another type and assigned in that type's functions, closures or accessors. Assignments in a `switch` over the property give the higher confidence levels; see [the user guide](user-guide.md#generating-state-machine-diagrams).
 
 ```
 swiftumlbridge state [<paths>...] [--list | --state HostType.EnumType] [options]
@@ -561,7 +598,8 @@ A key the schema does not have, such as a misspelt `elemnts`, is ignored without
 files:
   include:
     # Glob patterns relative to the current directory. Absolute and ~ paths
-    # work too, but select only files under the current directory.
+    # work too, but select only files under the current directory, or with
+    # --package, files of the package's targets.
     # When non-empty, positional <paths> arguments are ignored.
     # Type: [String]  Default: []
     - "Sources/**/*.swift"
@@ -684,8 +722,9 @@ relationships:
       # the type it aliases: after `typealias Q = Proto`, either `Q` or `Proto`
       # hides `struct S: Q`. A short name inside a type is also matched by the
       # nested type it means: in `enum Outer`, `Base` or `Outer.Base` hides
-      # `class Near: Base`. With --package, a name written through its module
-      # is also matched by the type it means: `Q` hides `struct S: ModA.Q`.
+      # `class Near: Base`. A name written through its module is also
+      # matched by the type it means, with --package or where the folder of
+      # the package's target tells it: `Q` hides `struct S: ModA.Q`.
       # Pooled with realize.exclude: a name in either list hides every
       # inheritance or conformance edge to that class or protocol, whichever
       # arrow it is drawn with. Extension edges are dependency.exclude's.
@@ -722,8 +761,8 @@ relationships:
       # extension extends is matched as it is declared too, so "Real" hides
       # the edge of extension Alias after typealias Alias = Real, and
       # "Foo.Inner" that of extension ModA.Foo.Inner. The extension's box and
-      # its own conformances stay. No effect when extensions are merged or
-      # hidden.
+      # its own conformances stay. No effect on an extension that is
+      # merged into its type or hidden.
       - "Generated*"
     style:
       lineStyle: dotted
@@ -830,7 +869,8 @@ classDiagram
 - `texts.title`, `texts.header`, and `texts.footer` are emitted as `%% key: value` comment lines.
 - Nested type composition connections (`+--`) are omitted (not supported by Mermaid classDiagram).
 - Relationship line styles and colors are omitted (not supported by Mermaid classDiagram).
-- Member format: variables as `Type name`, methods as `name()`, static members with `$` classifier suffix.
+- Member format: variables as `Type name`, methods as `name()`, static members with `$` classifier suffix, and `async` and `throws` after those.
+- Mermaid shows what follows a method's `()` after a colon, as it does a return type: `load() async throws` is drawn as `load() : async throws`.
 
 **Member syntax comparison:**
 
@@ -838,8 +878,10 @@ classDiagram
 |---|---|---|
 | Instance variable | `name : Type` | `Type name` |
 | Static variable | `{static} name : Type` | `Type name$` |
-| Instance method | `name()` | `name()` |
-| Static method | `{static} name()` | `name()$` |
+| Instance method | `name` | `name()` |
+| Static method | `{static} name` | `name()$` |
+| `async throws` method | `name async throws` | `name() async throws` |
+| Static `async throws` method | `{static} name async throws` | `name()$ async throws` |
 | Enum case | `name` | `name` |
 
 ---
@@ -869,7 +911,7 @@ note right of EntryType: Unresolved: variableCall()
 | Arrow | Meaning |
 |---|---|
 | `->` | Synchronous call |
-| `->>` | Asynchronous call (wrapped in `await`) |
+| `->>` | Asynchronous call (`await` or `async let`) |
 
 Unresolved calls (variable-receiver, closures) appear as `note right of <Caller>: Unresolved: expr()` and are not expanded further. `<Caller>` is the type whose method made the call, so the note sits on that participant's lifeline, not on the message before it.
 
@@ -907,16 +949,60 @@ The sequence extractor uses SwiftSyntax to walk function bodies. Only statically
 
 | Source pattern | Resolved? | calleeType |
 |---|---|---|
-| `self.method()` | Yes | same as caller |
-| `TypeName.method()` (uppercase) | Yes | `TypeName` |
-| `bareMethod()` | Yes | same as caller |
+| `self.method()`, `Self.method()` | Yes | same as caller |
+| `TypeName.method()` (uppercase), `TypeName().method()` | Yes | `TypeName` |
+| `TypeName()`, `Self()` | Yes, as `init()` | `TypeName`, same as caller |
+| `TypeName.shared.method()` | If the type of `shared` is told | the type of `shared` |
+| `.make()`, `.failed(1)` | If the type expected there is written near it | that type |
+| `bareMethod()` | Yes | same as caller, or a type around it |
+| `aFunctionOutsideTypes()`, `print()` | No | `nil` — emitted as note |
+| `completion()`, `self.onSave()`, for a closure | No | `nil` — emitted as note |
 | `variable.method()` (lowercase) | No | `nil` — emitted as note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | No | `nil` — emitted as note |
 | `{ }()` or complex expression | No | `nil` — emitted as note |
+
+**A bare name** is looked up as Swift does it. `log()` is one of these, in this order:
+
+1. A closure in a parameter or local variable of the code around the call, which is unresolved, or a function declared there.
+2. A method of the type around the call, of a supertype, or a static one of a type around that. If the name is a property's, it is a closure and is unresolved.
+3. A function outside any type that takes what the call passes, or a closure in a variable there. No participant has it, so it is unresolved. The sources have to declare it, unless it is a common one of Swift's or Apple's, such as `print` or `fatalError`.
+4. Failing all of those, a method of the calling type, as it can be inherited from a type that isn't in the sources. If one of the others has the name of such a method, the call goes there instead.
+
+A name with a capital first, as `Mailer()` or `_Mailer()`, is a type's in place of the last, so it calls an initializer. That is also so for a C function such as `CFRelease()`, which can't be told from a type. The calls in an initializer aren't followed.
+
+**A name with only a dot in front** belongs to the type that is expected there. It is found if it is written for the variable, parameter or function result that the value is given to, or for a property of the type around the call or a static one of a type around that: in `state = .failed(1)`, from `var state: State` or `var state = State.idle`. As an argument of a call, in a collection, in a comparison, or assigned to another value's property, as in `view.state = .failed(1)`, it is unresolved.
+
+**A path of names from a type**, as `Store.shared.queue`, goes to the type of its last property. That is told by the property's written type, or by a value such as `Store()` or `State.idle`. If the sources tell nothing of a `shared`, `default`, `standard`, `main` or `current`, it is the type in front, so `FileManager.default.removeItem()` goes to `FileManager`. Any other is unresolved, and so is one whose type is an optional or a protocol of the sources.
+
+A generic parameter or an associated type stands for any type, so a call to one, such as `Item.make()`, is unresolved. The sources have to declare it, unless it is one of a common type of Swift's or Apple's, such as `Element` in an extension of `Array`.
+
+An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`. In a pattern, `.name()` and `Type.name()`, with or without values, are taken for enum cases, so a call to a static method written that way isn't drawn.
+
+A resolved call is followed into the method that it names, whether that is in the type's own body or in an extension, also for a nested type: from `Order`'s body inside `Shop` into `extension Shop.Order`, and back. A bare call and one to `self` or `Self` stay in the type around them, if it has the method with an overload that fits.
+
+Of several overloads, a call is followed into those that fit its argument labels and trailing closures. A trailing closure fits a parameter unless that has a type that is declared in the sources, or a common one such as `Int`. If a type isn't known, it may be a function's. The types of other arguments aren't compared, so for `charge(5)` both `charge(_ amount: Int)` and `charge(_ account: String)` are followed. `Order.pay(order)` can give the function that pays `order`, so if no static `pay` takes one value, each `pay` of an order is followed. If no overload fits, none is, as the method is then another one, such as a superclass's.
+
+Any other call is matched by name, and nothing tells which type Swift means. If both a top-level `Order` and `Shop.Order` have a `log()`, the calls of both can be drawn for `Order.log()`. So can those of another type called `Order` for a bare `log()` that its own type doesn't declare, as when it is inherited.
+
+A nested type is drawn under the name that each call has for it, so one type can be two participants, `Order` and `Shop.Order`. The calls of a method that is followed come from the participant that the call it is followed from went to (see [Call order](#call-order)). The type of the entry is named as its method is declared: `Order` in its own body, `Shop.Order` in an extension.
+
+#### Call order
+
+Time goes down in a sequence diagram, so calls are drawn in the order they run:
+
+- What a call is made on and passes comes before it: `items()`, `total()`, `charge()` for `charge(items().total())`.
+- The calls in a closure come after the call or subscript that it is passed to, and those in a `defer` at the end of the code around it.
+- The calls of a method that is followed come right after the call to it. The calls in a closure that it is passed come after those.
+
+The source doesn't tell when a stored or escaping closure runs, or which branch is taken. A closure that isn't passed to a call is drawn where it is written, and all branches are drawn, one after the other. A call written for an `@autoclosure` parameter, as in `assert(isReady())`, is drawn before the call like any other argument, though it runs inside it.
+
+A method is followed once. If several calls reach it, that is from the one nearest to the entry point, and of those equally near, the first.
 
 #### Sequence diagram limitations
 
 - **Variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved.
-- **No dynamic dispatch resolution.** A call through a value of a protocol type is unresolved, like any other call to a value. A bare or `self` call to a protocol's method goes to the caller's own type, and isn't followed into the protocol's extension.
+- **No dynamic dispatch resolution.** A call through a value of a protocol type is unresolved, like one to a variable. A bare or `self` call to a protocol's method goes to the caller's own type, and isn't followed into the protocol's extension.
+- **Some methods aren't followed.** These are a superclass's, those in an extension written with the module's name (`extension MyApp.Shop.Order`), and those of a type called by a nested typealias's name.
 - **Entry point must exist.** If no functions match `Type.method` in the parsed sources, `SequenceScript.empty` is returned and the diagram is blank.
 - **Depth applies per unique caller.** Each `Type.method` pair is visited at most once, regardless of depth.
 
@@ -926,7 +1012,7 @@ The sequence extractor uses SwiftSyntax to walk function bodies. Only statically
 
 Dependency graphs visualize how types or modules depend on one another. The `deps` subcommand produces one of two graph kinds depending on the mode flag:
 
-- **Types mode** (default): edges represent inheritance (`inherits`) and protocol conformance (`conforms`).
+- **Types mode** (default): edges represent inheritance (`inherits`) and protocol conformance (`conforms`). A nested type is drawn with the types around it, as `Outer.Inner`. A supertype's generic arguments are left out, so `Box<Int>` is `Box`.
 - **Modules mode** (`--modules`): edges represent import statements (`imports`), with the source module name derived from the parent directory of each source file.
 
 PlantUML, Mermaid, Nomnoml and SVG output are supported; this section describes the first three.
@@ -1019,7 +1105,7 @@ SwiftUMLBridge recognizes these Swift declaration kinds:
 | `extensionStruct` | `source.lang.swift.decl.extension.struct` | |
 | `typealias` | `source.lang.swift.decl.typealias` | |
 | `associatedtype` | `source.lang.swift.decl.associatedtype` | |
-| `actor` | `source.lang.swift.decl.actor` | Parses as `.class` in SourceKit 6.3 (see Known Limitations) |
+| `actor` | `source.lang.swift.decl.actor` | |
 | `macro` | `source.lang.swift.decl.macro` | PlantUML: `note` block; Mermaid: `%% macro:` comment |
 | `varInstance` | `source.lang.swift.decl.var.instance` | |
 | `varStatic` | `source.lang.swift.decl.var.static` | |
@@ -1074,7 +1160,7 @@ Arrow notation used in generated class diagrams. Both PlantUML and Mermaid use t
 | Composition (nested) | `Outer +-- Inner` | Nested type declaration **(not drawn in Mermaid)** |
 | Generic link | `A -- B` | An enum's raw type, or a supertype of an enum or actor that the sources do not declare: `enum Suit: String` |
 
-An extension's edge goes to the type its name means where the extension is written: `extension Outer.Inner` to the nested type, and, of two types named `Foo`, the one in the extension's file or module, and with `--package` the one the file imports. Without `--package` no file has a module, so of same-named types in other files the name means the one whose file shares the most leading directories with the writer's, compared whole, and when they share equally, outside the writer's own directory, one in a target the file imports whole that other targets can see, `public`, `open` or `package`, or `internal` with `@testable import`, then a protocol before any other type, a typealias after every type, and otherwise the first read. The target is a guess from SwiftPM's layout: the directory right after the last `Sources`, `Source`, `src`, `srcs`, `Tests` or `Plugins` in the path, as spelled, composed or decomposed, or as Swift names a target so spelled (`my-lib` for `import my_lib`). So with `import ModB`, of `Sources/ModA/Base.swift` and `Sources/ModB/Base.swift` the name means ModB's in either read order. A tie still goes by read order when any candidate equally near has no such directory past those it shares with the writer, as for folders of one target, such as `Sources/ModZ/Foundation` beside the writer's `Sources/ModZ/Views`, or folders outside that layout, such as an Xcode project's `Shared/`; when some of their targets come right after a `Sources` the writer shares and others after a deeper one, as for `src/Shared` beside the writer's `src/iOS` and a package's `src/Packages/ModB/Sources/ModB`; when the imported target's type is internal and the file imports it without `@testable`; and when a scoped import, such as `import class ModB.Base`, names one of the targets. Imports of Apple's SDKs and the toolchain, such as `Foundation`, `UIKit` and `SwiftUI`, never count, as a folder of that name under `Source/` is likelier grouping. Xcode folders right under `Sources/` with none deeper, such as `Sources/Models` beside the writer's `Sources/Views`, are still read as targets. Among same-named members that extensions add, a dotted name such as `Foo.X` keeps those of the `Foo` it starts at where the writer stands, and a `public` member of that `Foo`'s body, or a `public` one an extension in `Foo`'s own file adds outside any `#if`, when no other type is named `Foo`, comes before an extension's in another directory, since a file that sees both does not compile. A body member marked `@_spi` comes first only for a file that imports something with `@_spi(...)`, and an extension's never does. That is a guess at the module from where the files are: an extension's member in a sibling directory can still come before one the file imports from another file beside `Foo`'s. An extension written through a typealias is an extension of the aliased type: after `typealias Alias = Real`, `extension Alias` gets the edge `Real <.. Alias`, and `--merge-extensions` merges it into `Real`. An alias ranks with the types of its name, so a module's own `typealias Inner = Outer.Inner` shadows an imported `Inner`, and a `fileprivate` alias names its type only in its own file. An extension of a type the diagram hides or does not declare gets no edge. With `--package`, a name may start with a module: in ModB, `extension ModA.Foo` extends ModA's `Foo`, `extension ModA.Foo.Inner` its nested type, and `my_lib.Foo` a type in the target `my-lib`, which Swift names `my_lib`. As in Swift, the file must import the module or be in it, and a type named like the module comes first when the file can see it, in its own module or one it imports: `Networking.Request` is a `Request` nested in `enum Networking` when there is one. A module re-exported with `@_exported import` counts as imported, but a type the diagram does not declare, such as Foundation's `Calendar`, does not keep a target named `Calendar` from being read as a module. Of same-named types of different targets, a name means one of the file's own target or of a target the file imports, a scoped import such as `import class ModB.Base` shadowing a whole one, a target's own type shadowing a same-named one of a target it re-exports with `@_exported import`, unless it is marked `@_spi` and the file imports nothing with `@_spi`, or sits under an `#if`, and an available type shadowing another target's marked unavailable, as a stub `@available(*, unavailable, renamed:)` left by a rename is, on every platform or one alone, or through `obsoleted:`. A dotted name such as `Foo.V` means a member of the `Foo` it starts at, through a typealias too: one its body declares, or one another target's extension adds once any file of the writer's target imports that target. After `typealias Foo = ModA.Bar`, `Foo.V` is `Bar.V`, never the writer file's own `Bar.V` nor another target's, and with nested types hidden it is written `Bar.V`. Without `--package` the alias is followed too: after `typealias Q = Other`, at file scope or in a type around the writer, `Q.Foo` is a member of the very `Other` the alias names, even beside other types named `Other`, and never another target's `Q.Foo`. Where that type has no member of the name, as for one a superclass declares, the edge ends on a type of the name as written that the file can reach, or on no box. A qualifier that names no target of the package, such as `Swift` in `extension Swift.String`, is kept as part of the name. When the diagram hides a type but draws its extensions, an edge to the type ends on one of them: under `--merge-extensions` the box they merged into, which is the first that names the type without a module; drawn apart, the first spelled as the edge spells the type, else as the type's own name, else through its module, else through a typealias. A name written inside `extension ModA.Foo` is looked for among `Foo`'s members first, in every format. PlantUML, Mermaid and Nomnoml end a supertype edge on the box of the type the name means, as SVG does, even when another box has the name: `struct S: ModA.Q` ends on ModA's `Q`, and, after Lib's `typealias StoreType = Store`, `struct Cache: StoreType` ends on Lib's `Store`, not on App's own `Store` drawn first. Where SVG finds no box to end the edge on, they leave it out when a drawn box has the name, and otherwise write it to a node of its own, as for `Codable`. Sequence and activity diagrams, supertype edges in every format, and `deps --types` follow typealiases the same way: after `typealias Q = Proto`, `struct S: Q` is drawn exactly as `struct S: Proto` is.
+An extension's edge goes to the type its name means where the extension is written: `extension Outer.Inner` to the nested type, and, of two types named `Foo`, the one in the extension's file or module, and with `--package` the one the file imports. Without `--package` no file has a module. A name in a `Sources`, `Source`, `src` or `srcs` folder never means a type outside that folder that is in a package's `Tests` folder, unless the file imports `XCTest` or `Testing`, as a test runner does, or a module named for a folder the type is in, as `Tests/Support` for `import Support`. A folder named for a common Apple module, such as `SwiftUI` or `Foundation`, does not count. `Tests` is a package's when a file was read from one of those source folders beside it. Of the same-named types left in other files the name means the one whose file shares the most leading directories with the writer's, compared whole, and when they share equally, outside the writer's own directory, one in a target the file imports whole that other targets can see, `public`, `open` or `package`, or `internal` with `@testable import`, then a protocol before any other type, a typealias after every type, and otherwise the first read. The target is a guess from SwiftPM's layout: the directory right after the last `Sources`, `Source`, `src`, `srcs`, `Tests` or `Plugins` in the path, as spelled, composed or decomposed, or as Swift names a target so spelled (`my-lib` for `import my_lib`). So with `import ModB`, of `Sources/ModA/Base.swift` and `Sources/ModB/Base.swift` the name means ModB's in either read order. A tie still goes by read order when any candidate equally near has no such directory past those it shares with the writer, as for folders of one target, such as `Sources/ModZ/Foundation` beside the writer's `Sources/ModZ/Views`, or folders outside that layout, such as an Xcode project's `Shared/`; when some of their targets come right after a `Sources` the writer shares and others after a deeper one, as for `src/Shared` beside the writer's `src/iOS` and a package's `src/Packages/ModB/Sources/ModB`; when the imported target's type is internal and the file imports it without `@testable`; and when a scoped import, such as `import class ModB.Base`, names one of the targets. Imports of Apple's SDKs and the toolchain, such as `Foundation`, `UIKit` and `SwiftUI`, never count, as a folder of that name under `Source/` is likelier grouping. Xcode folders right under `Sources/` with none deeper, such as `Sources/Models` beside the writer's `Sources/Views`, are still read as targets. Among same-named members that extensions add, a dotted name such as `Foo.X` keeps those of the `Foo` it starts at where the writer stands, and a `public` member of that `Foo`'s body, or a `public` one an extension in `Foo`'s own file adds outside any `#if`, when no other type is named `Foo`, comes before an extension's in another directory, since a file that sees both does not compile. A body member marked `@_spi` comes first only for a file that imports something with `@_spi(...)`, and an extension's never does. That is a guess at the module from where the files are: an extension's member in a sibling directory can still come before one the file imports from another file beside `Foo`'s. An extension written through a typealias is an extension of the aliased type: after `typealias Alias = Real`, `extension Alias` gets the edge `Real <.. Alias`, and `--merge-extensions` merges it into `Real`. An alias ranks with the types of its name, so a module's own `typealias Inner = Outer.Inner` shadows an imported `Inner`, and a `fileprivate` alias names its type only in its own file. An extension of a type the diagram hides or does not declare gets no edge. A name may start with a module: with `--package`, in ModB, `extension ModA.Foo` extends ModA's `Foo`, `extension ModA.Foo.Inner` its nested type, and `my_lib.Foo` a type in the target `my-lib`, which Swift names `my_lib`. As in Swift, the file must import the module or be in it, and a type named like the module comes first when the file can see it, in its own module or one it imports: `Networking.Request` is a `Request` nested in `enum Networking` when there is one. A module re-exported with `@_exported import` counts as imported, but a type the diagram does not declare, such as Foundation's `Calendar`, does not keep a target named `Calendar` from being read as a module. Of same-named types of different targets, a name means one of the file's own target or of a target the file imports, a scoped import such as `import class ModB.Base` shadowing a whole one, a target's own type shadowing a same-named one of a target it re-exports with `@_exported import`, unless it is marked `@_spi` and the file imports nothing with `@_spi`, or sits under an `#if`, and an available type shadowing another target's marked unavailable, as a stub `@available(*, unavailable, renamed:)` left by a rename is, on every platform or one alone, or through `obsoleted:`. A dotted name such as `Foo.V` means a member of the `Foo` it starts at, through a typealias too: one its body declares, or one another target's extension adds once any file of the writer's target imports that target. After `typealias Foo = ModA.Bar`, `Foo.V` is `Bar.V`, never the writer file's own `Bar.V` nor another target's, and with nested types hidden it is written `Bar.V`. Without `--package` the alias is followed too: after `typealias Q = Other`, at file scope or in a type around the writer, `Q.Foo` is a member of the very `Other` the alias names, even beside other types named `Other`, and never another target's `Q.Foo`. Where that type has no member of the name, as for one a superclass declares, the edge ends on a type of the name as written that the file can reach, or on no box. Without `--package`, a class diagram takes the folder right after `Sources`, `Source`, `src`, `srcs`, `Tests` or `Plugins` for the file's module, as Swift names a target so spelled, when a `Package.swift` sits beside that `Sources`. So where `ModA.Foo` means nothing else, it means the `Foo` in `Sources/ModA`, when the file imports ModA or is in it and can see that `Foo`: `public`, `open` or `package`, or `internal` from ModA itself or with `@testable import ModA`. A folder is no module when it is named for a common Apple module, such as `Foundation`, when one of its files imports the whole module of that name, or when a Swift file sits right in `Sources`. Only where an edge ends is read this way, and of typealiases only one that the file's own target declares as `ModA.Foo` itself, where a name outside any type uses it. These still need `--package`: a target whose folder has another name, a module that is only re-exported to the file, any other typealias of or in ModA, one of a composition such as `ModA.P & ModA.Q`, `ModA.Foo` where a type anywhere in the files read is named `ModA` too, or is nested so named when it is written inside a type, `ModA.Foo.Item` for a type that `Foo` inherits or that another target adds in `extension Foo`, `Foo.Item` for one added in `extension ModA.Foo`, a `Foo` that the diagram hides, `--merge-extensions` merging that extension into `Foo` (it keeps its own box, with an edge to `Foo`), and `deps --types`, which keeps `ModA.Foo` as written. A qualifier that names no target, such as `Swift` in `extension Swift.String`, is kept as part of the name. When the diagram hides a type but draws its extensions, an edge to the type ends on one of them: under `--merge-extensions` the box they merged into, which is the first that names the type without a module; drawn apart, the first spelled as the edge spells the type, else as the type's own name, else through its module, else through a typealias. A name written inside `extension ModA.Foo` is looked for among `Foo`'s members first, in every format. PlantUML, Mermaid and Nomnoml end a supertype edge on the box of the type the name means, as SVG does, even when another box has the name: `struct S: ModA.Q` ends on ModA's `Q`, and, after Lib's `typealias StoreType = Store`, `struct Cache: StoreType` ends on Lib's `Store`, not on App's own `Store` drawn first. Where SVG finds no box to end the edge on, they leave it out when a drawn box has the name, and otherwise write it to a node of its own, as for `Codable`. Sequence and activity diagrams, supertype edges in every format, and `deps --types` follow typealiases the same way: after `typealias Q = Proto`, `struct S: Q` is drawn exactly as `struct S: Proto` is.
 
 A supertype edge goes to the type its name means where the type's clause is written, as Swift reads it: first a member of each type around the declaration, innermost first, then the file, then the module or, without `--package`, the nearest directory. In `enum Outer { class Base {}; class Near: Base {} }`, `Near`'s edge ends on `Outer.Base`, even beside a top-level `class Base`. A type in `extension Outer.Box` sees `Box`'s members, but not `Outer`'s. An extension's own clause, `extension Outer.Near: Shape`, is read at file scope, so there `Shape` is the top-level one. The superclass of an enclosing class is not looked in.
 
@@ -1082,7 +1168,7 @@ A type outside the diagram has no box of its own, so an edge to it ends on a dra
 
 Nomnoml writes the same edges child first, with its own arrows: `[Child] -:> [Parent]`, `[Type] --:> [Protocol]`, `[Extension] --> [Type]` and `[Outer] +- [Outer.Inner]`. An enum's or actor's supertypes use `-`, as in `[Suit] - [String]`. nomnoml reads a label only beside the arrow, so that is where it goes: `[Dog] -:> inherits [Animal]`. Each node is declared under the id its edges use, with the type's header as its title, as in `[<extension id=Dog0> Dog|~bark()]`.
 
-A conformance is labelled and styled as realization only when the sources declare the protocol, whether the diagram draws it or hides it: an edge to a hidden protocol, ending on its stand-in or on its name, is a conformance too. Where the diagram cannot tell what the name means, the edge is labelled and styled as inheritance, unless it ends on a protocol's own box. When a file sees a bare name in more than one target, as when the sources are read without `--package`, and they declare it as different kinds, the diagram cannot tell which one is meant. With `elements.showNestedTypes: false`, nested types are not looked up at all. And some names are not followed: a module-qualified one such as `MyModule.P` outside package mode, a typealias of a composition such as `typealias PR = P & R`, and a chain of more than eight typealiases. A conformance to one the sources do not declare, such as `Codable`, is labelled and styled as inheritance: `struct User: Codable` gives `Codable <|-- User : inherits`. SVG class diagrams honour `relationships.inheritance.exclude` and `relationships.realize.exclude`, but not relationship labels, styles or `dependency.exclude`.
+A conformance is labelled and styled as realization only when the sources declare the protocol, whether the diagram draws it or hides it: an edge to a hidden protocol, ending on its stand-in or on its name, is a conformance too. Where the diagram cannot tell what the name means, the edge is labelled and styled as inheritance, unless it ends on a protocol's own box. When a file sees a bare name in more than one target, as when the sources are read without `--package`, and they declare it as different kinds, the diagram cannot tell which one is meant. With `elements.showNestedTypes: false`, nested types are not looked up at all. And outside package mode, a module-qualified name, such as `MyModule.P`, is followed only by the folder of its target, as described above for `ModA.Foo`. A typealias is followed to its type, and one of a composition to each part: after `typealias PR = P & R`, `struct S: PR` has an arrow to `P` and one to `R`. Excluding `PR` hides both. A type named through such a typealias, as `PR.Inner`, is not followed. A conformance to one the sources do not declare, such as `Codable`, is labelled and styled as inheritance: `struct User: Codable` gives `Codable <|-- User : inherits`. SVG class diagrams honour `relationships.inheritance.exclude` and `relationships.realize.exclude`, but not relationship labels, styles or `dependency.exclude`.
 
 Each declaration draws its supertype edges from its own box, with its own kind's arrow: `<|--` from a class or struct, `<|..` from a protocol, `<..` from an extension and `--` from an enum or actor. A supertype the sources declare as a protocol takes `<|..` from any of them. So `struct User {}` with `extension User: Codable {}` gives `Codable <.. User0 : inherits`, from the extension's box, and when two `#if` branches each declare `class PlatformView`, each box draws its own superclass. Nomnoml's arrows for the same are `-:>`, `--:>`, `-->` and `-`.
 
@@ -1217,8 +1303,8 @@ Controlled by the `--output` CLI flag, on every subcommand.
 
 | Value | PlantUML behavior | Mermaid behavior |
 |---|---|---|
-| `browser` | Opens interactive planttext.com editor | Opens Mermaid Live editor (`mermaid.live`) |
-| `browserImageOnly` | Opens a PNG render at planttext.com | Same as `browser` for Mermaid |
+| `browser` | Opens interactive planttext.com editor, unless the diagram is [too big](#diagrams-too-big-for-planttextcom) | Opens Mermaid Live editor (`mermaid.live`) |
+| `browserImageOnly` | Opens a PNG render at planttext.com, with the same limit | Same as `browser` for Mermaid |
 | `consoleOnly` | Prints raw PlantUML to stdout | Prints raw Mermaid to stdout |
 
 Nomnoml output opens at nomnoml.com for both browser values, and `consoleOnly` prints the Nomnoml text. SVG output is written to `diagram.svg` in the temporary directory and opened for both browser values, and `consoleOnly` prints the SVG document. See [Formats by Subcommand](#formats-by-subcommand) for which subcommands produce each.
@@ -1657,6 +1743,9 @@ func getFiles(for paths: [String], in directory: String) -> [URL]
 
 // Recursively collect all .swift files under a URL
 func getFiles(for url: URL) -> [URL]
+
+// The paths, as written, that name no file or directory
+func missingPaths(among paths: [String], in directory: String) -> [String]
 ```
 
 ---
@@ -1978,6 +2067,18 @@ init(format: BrowserPresentationFormat = .default)
 | `.nomnoml` | any | `https://nomnoml.com/#view/<percent-encoded>` |
 | `.svg` | any | `diagram.svg` in the temporary directory, where the script text is written first |
 
+A PlantUML address longer than `PlantTextURL.maximumLength` (8,000 characters) isn't opened: the presenter logs an error and returns. To handle that yourself, ask for the address first:
+
+```swift
+public enum PlantTextURL {
+    static let maximumLength: Int
+    // nil when the script isn't PlantUML
+    static func url(for script: any DiagramOutputting, as format: BrowserPresentationFormat) throws(TooLong) -> URL?
+
+    struct TooLong: Error, Equatable { let length: Int }
+}
+```
+
 ---
 
 ### ConsolePresenter
@@ -2006,8 +2107,7 @@ An in-memory graph of `CallEdge` values extracted from Swift source. Used intern
 init(edges: [CallEdge])
 var edges: [CallEdge]
 
-// Depth-limited BFS from the given entry point.
-// Returns all traversed edges in order; stops at maxDepth.
+// The edges reachable from the given entry point, in the order the calls run; stops at maxDepth.
 func traverse(from entryType: String, entryMethod: String, maxDepth: Int) -> [CallEdge]
 ```
 
@@ -2027,12 +2127,12 @@ public struct CallEdge: Sendable, Hashable
 A single directed call relationship extracted from a function body by `CallGraphExtractor`.
 
 ```swift
-public let callerType: String     // Type that contains the calling method
+public internal(set) var callerType: String     // Type that contains the calling method
 public let callerMethod: String   // Name of the calling method
-public let calleeType: String?    // Type of the callee; nil when unresolved
-public let calleeMethod: String   // Name of the called method
-public let isAsync: Bool          // true when the call is wrapped in `await`
-public let isUnresolved: Bool     // true when the callee type cannot be statically determined
+public internal(set) var calleeType: String?    // Type of the callee; nil when unresolved
+public internal(set) var calleeMethod: String // Name of the called method
+public internal(set) var isAsync: Bool // true for a call that `await` or `async let` waits for
+public internal(set) var isUnresolved: Bool // true when the callee type cannot be statically determined
 ```
 
 ---
@@ -2299,6 +2399,9 @@ public init(name: String, targets: [SPMTargetDescription])
 
 // Build a [absoluteFilePath: moduleName] map across all non-test targets.
 public func sourceFileToModuleMap(packageRoot: URL) -> [String: String]
+
+// The package with only the source files the globs choose, which start at `directory`.
+public func choosingSources(honoring fileOptions: FileOptions?, packageRoot: URL, in directory: String) -> Self
 ```
 
 ---
@@ -2394,13 +2497,21 @@ Subsystem: `name.JosephCursio.SwiftUMLBridge`
 public enum SourceReadNotices
 ```
 
-What the parsers were not given as written: so far, each file whose `[` nested more than 10 deep were read as spaces (see [Root Command](#root-command)). Each notice is one line, `<file>:<line>:<column>: <what was done>`. A file read by several passes gives one notice, and each is also logged through `BridgeLogger` as a warning.
+What the parsers did not read as written: each file whose `[` nested more than 10 deep were read as spaces, and each whose rest was not read after code nested more than 256 levels deep (see [Root Command](#root-command)). Each notice is one line, `<file>:<line>:<column>: <what was done>`. A file read by several passes gives one notice, and each is also logged through `BridgeLogger` as a warning.
 
 A run that binds `collector` gets the notices its own parses find, and no other run's, so two runs at once (two Studio windows) each get their own. A parse on the Bridge's big-stack parsing thread records into the caller's collector too. A detached task takes no task-locals from the task that starts it, so bind the collector inside it. Without a collector, the notices are kept for the whole process until `drain()`, which is how the CLI reads them.
 
 ```swift
 @TaskLocal static var collector: SourceReadNoticeCollector?   // where the current task's notices go
 static func drain() -> [String]   // the notices recorded with no collector since the last call, in the order found; clears them
+```
+
+```swift
+public enum Kind: CaseIterable, Sendable {   // SourceReadNotices.Kind
+    case restOfFileUnread       // nothing from the notice's place to the end of the file was read
+    case bracketsReadAsSpaces   // the `[` nested more than 10 deep were read as spaces
+    public init?(notice: String)   // the kind of one of the notices, or nil for other text
+}
 ```
 
 ```swift

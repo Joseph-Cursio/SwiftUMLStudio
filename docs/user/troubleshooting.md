@@ -83,13 +83,18 @@ Pass `--depth 1` first to confirm the entry method itself is being found. If dep
 
 ### Sequence diagram is full of `Unresolved: foo()` notes
 
-The static call-graph resolver only resolves three patterns:
+The static call-graph resolver only resolves these patterns:
 
-- `self.method()` — bound to the caller's type
-- `TypeName.method()` (uppercase first letter) — bound to that type
+- `self.method()` or `Self.method()` — bound to the caller's type
+- `TypeName.method()` (uppercase first letter) or `TypeName().method()` — bound to that type
+- `TypeName()` — bound to that type, as `init()`
+- `TypeName.shared.method()` — bound to the type of `shared`, if its declaration says it. If the source tells nothing of a `shared`, `default`, `standard`, `main` or `current`, that is `TypeName`
+- `.make()` — bound to the type expected there, if it is written near the call
 - `bareMethod()` (no receiver) — bound to the caller's type
 
-`localVariable.method()` or `parameterName.method()` cannot be resolved without type inference. These calls appear as notes and are not expanded. There is no flag to "fix" this — refactor the call site to one of the three resolvable forms, or accept the notes as documentation of indirection.
+A bare name is a note if it is a closure's, or that of a function outside any type, such as `print()`.
+
+`localVariable.method()`, `parameterName.method()` or `TypeName.make().method()` cannot be resolved without type inference. These calls appear as notes and are not expanded. There is no flag to "fix" this — refactor the call site to one of the resolvable forms, or accept the notes as documentation of indirection.
 
 ### A member named with a keyword is not matched with its declaration
 
@@ -107,17 +112,23 @@ The file at that line has a chain of `[`, each inside the one before, more than 
 
 To keep a type's full text, write it with fewer levels, for example through a `typealias` for an inner level.
 
+### `warning: …: code nested more than 256 levels deep` on stderr
+
+The file has code inside more than 256 levels of `(`, `[`, `{`, generic `<` and `#if` at that line and column. SwiftParser stops following nesting there and reads nothing more of the file, so every type, call and import after that point is missing from the diagram. What came before it is drawn. A file nested this deep is usually generated.
+
+To have the rest read, move the deeply nested code to the end of the file or into a file of its own, or split the expression up. In 1.2.0, the rest of the file is left out without a warning. In 1.1.0 and earlier, the command can crash on such a file.
+
 ### A diagram never appears for a file with deeply nested arrays
 
 In 1.1.0, a file with a chain of `[`, each inside the one before, such as `[[[…[1]…]]]`, takes time that doubles with each `[` in `classdiagram`, `deps --types`, `sequence` and `component`, where SourceKit reads the file: about 2 s at 24 levels, and minutes past 30. Nothing is printed while it runs. Leave that file out of the paths you pass, or upgrade.
 
 ### State diagram says "no candidates found"
 
-The state-machine detector looks for three signals in your source. It needs the first two and a function of the type that assigns the property a case; without the third, the candidate has low confidence.
+The state-machine detector looks for three signals in your source. It needs the first two and code of the type that assigns the property a case; without the third, the candidate has low confidence.
 
 1. An `enum` with **no associated values** (cases are pure states).
 2. A property somewhere else typed as that enum.
-3. A `switch` against the property that **assigns the property** in one of its arms (`self.state = .next`).
+3. A `switch` against the property that **assigns the property** in one of its arms (`self.state = .next`), or gives its new value (`self.state = switch self.state { case .idle: .next … }`). A switch over a parameter with the property's name doesn't count, unless the parameter is `inout`.
 
 Run with `--list` to see what was found at each confidence level:
 
@@ -125,7 +136,7 @@ Run with `--list` to see what was found at each confidence level:
 swiftumlbridge state Sources/ --list
 ```
 
-If nothing is found, check that the assignment is written `state = .next` in a `func`, not in a closure of a SwiftUI `body`, an observer or an initializer; that the property's type is the enum's plain name, not an optional; and that the paths you pass include the files with the enum and the property, if they aren't in the function's file. [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature) lists what is found and what isn't.
+If nothing is found, check that the property is assigned a written case, as in `state = .next` or `state = isReady ? .next : .failed`, and not only directly in an initializer, which sets the first state; that the property's type is the enum's plain name, not an optional; and that the paths you pass include the files with the enum and the property, if they aren't in the file that assigns it. [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature) lists what is found and what isn't.
 
 If a candidate is reported at medium confidence, its property has no written type: write `var state: Light = .red` rather than `var state = Light.red`. If it is reported at low confidence, the heuristic found signals 1 and 2 but no assignment it can tell the starting state of: none is under a `case` of a `switch` over the property, or each comes after the property was given a value that isn't a written case, such as `state = next()`. Either write one that is, or render the partial machine with `--state HostType.EnumType` anyway.
 
@@ -183,25 +194,33 @@ If you have a mixed project, point `er` at every relevant root in one invocation
 
 ### `classdiagram` exits with "No Swift files were found"
 
-The paths you passed, filtered by the config's `files.include` / `files.exclude` and any `--exclude` flags, left nothing to parse. Check, in order:
+The paths or the package you passed, filtered by the config's `files.include` / `files.exclude` and any `--exclude` flags, left nothing to parse. Check, in order:
 
 - **`files.include` matches nothing.** The patterns are globs relative to the **current working directory**, not the config file's directory or a positional path, and once any are set the positional paths are ignored (see [Positional paths are ignored](#positional-paths-are-ignored)). Run from the directory the patterns were written for.
 - **An exclusion covers everything.** `--exclude` replaces the config's `files.exclude` rather than adding to it, and either one removes a file even when `files.include` selects it.
+- **The path is wrong.** A warning above the error, such as `warning: Sorces: no such file or directory`, names each path to nothing.
+- **With `--package`, the patterns are for another directory.** They start at the current working directory there too, not at the package. The package's test targets are never read.
 - **The path holds no Swift files.** Only `.swift` sources are collected; hidden directories and package bundles are skipped.
 
 Before this was an error, the same run printed a diagram of every Swift file under the working directory — the files the filters had just ruled out.
+
+### `The diagram is too big for planttext.com`
+
+A PlantUML diagram goes to planttext.com inside the web address, and one longer than 8,000 characters isn't opened. Nothing was sent. Any of these gets you the diagram:
+
+- `--format svg` draws it on your Mac, at any size. `state` and `er` have no SVG; use `--format mermaid` there, which opens at mermaid.live.
+- `--output consoleOnly > diagram.puml` saves the PlantUML, for a local PlantUML install.
+- Fewer files, or the settings under [Diagram is too busy](#diagram-is-too-busy), make the diagram smaller.
+
+Up to v1.2.0 the browser opened an address of any length.
 
 ---
 
 ## Diagram Quality
 
-### Actors are rendered as `<<class>>` instead of `<<actor>>`
-
-Known SourceKit limitation. SourceKit on macOS 26 reports `actor` declarations as `source.lang.swift.decl.class`. The internal `ElementKind.actor` case is wired up — actors will appear with the correct stereotype as soon as SourceKit reports them distinctly.
-
 ### `async` and `throws` are missing from member labels in class diagrams
 
-Class diagram labels come from SourceKit's `key.typename`, which holds the return type only, not the full signature. **Sequence** diagrams *do* detect `await` correctly (via SwiftSyntax) and render async edges distinctly — use a sequence diagram if calling conventions matter.
+Up to v1.2.0, only PlantUML shows them. Later versions show them in every format, after the method's name. A method marked `rethrows` or `throws(Failure)` is labelled `throws`.
 
 ### Diagram is too busy
 
@@ -314,7 +333,7 @@ Expected on first use, and again after a decline or after turning the Settings t
 
 The preview pipeline differs by format:
 
-- **PlantUML** — rendered by planttext.com via WebView. This is the only format that needs the network: with no connection the preview stays blank while the Markup tab still shows the source. (Before you allow the upload, the preview shows the consent card rather than a blank pane.)
+- **PlantUML** — rendered by planttext.com via WebView. This is the only format that needs the network: with no connection the preview stays blank while the Markup tab still shows the source. (Before you allow the upload, the preview shows the consent card rather than a blank pane. A diagram too big for a web address shows **Too Big for planttext.com**, and nothing is sent: use **Use SVG Instead**, or choose fewer files.)
 - **Mermaid, Nomnoml** — rendered via WebView from JavaScript bundled into the app. These work offline; there is no CDN fallback, so a blank preview here means a WebKit asset failure (rare) rather than a network problem. Check the in-app log for a missing `mermaid.min.js`, `nomnoml.js`, or `graphre.js`.
 - **Native SVG / Canvas** (class / sequence / activity / dependency / state / component) — rendered locally. A blank preview here means the layout pass found no nodes, which usually indicates an upstream extraction failure rather than a render bug.
 

@@ -42,7 +42,7 @@ extension SwiftUMLBridgeCLI {
             }
             let script = ComponentScript(model: model, configuration: diagramConfiguration)
 
-            await output.present(script)
+            try await output.present(script)
         }
     }
 }

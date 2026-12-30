@@ -296,6 +296,8 @@ Multiple `--exclude` values are supported:
 swiftumlbridge classdiagram Sources/ --exclude Sources/Generated/ --exclude Sources/Stubs/
 ```
 
+A file that two paths reach, as in `classdiagram Sources Sources/App`, is read once. A path to nothing gets a warning on stderr.
+
 If the paths, `files.include`, and the exclusions leave no Swift files at all, `classdiagram` exits with an error. See [Troubleshooting](troubleshooting.md#classdiagram-exits-with-no-swift-files-were-found).
 
 ### Choosing a Diagram Format
@@ -407,7 +409,11 @@ swiftumlbridge classdiagram --package /path/to/MyPackage --format mermaid --outp
 
 `--package` overrides any positional `<paths>` arguments — the file list is derived from each target's `sources` array, and the files are read in path order, so the same package gives the same diagram on every run. Test targets are excluded.
 
-Without `--package`, nothing says which module a file belongs to. When several files declare a type of one name, an edge ends on the type in the writer's file, else on the one whose file shares the most leading directories with the writer's. Of those sharing equally, it ends on a type other targets can see in a SwiftPM target the writer's file imports, such as `Sources/ModB` after `import ModB`, else on the first read, a protocol coming before other types and a typealias after them. Among same-named members that extensions add, a dotted name such as `Foo.X` keeps those of the `Foo` it starts at where the writer stands, and a `public` member of that `Foo`'s body comes before an extension's in another directory. That keeps a scan of several packages' edges within each package when each package is its own directory tree, but it is a guess: a directory's name only suggests a module, and only `--package` knows each file's module.
+`files.include`, `files.exclude` and `--exclude` choose among those files. Their patterns start at the current directory, not at the package: from inside the package, `--package . --exclude Sources/Mocks`, and from beside it, `--package MyPackage --exclude MyPackage/Sources/Mocks`. A leading `**` starts there too, so for a package elsewhere write `--exclude '../MyPackage/**/Mocks/**'`. A type that only a left-out file declares is drawn as one from outside the package.
+
+A `.swiftumlbridge.yml` in the current directory applies as well: `include: ["Sources/**/*.swift"]` leaves out a target with a path outside `Sources`, and every file of a package elsewhere. `--config /dev/null` turns it off, and `--verbose` prints the filters in use.
+
+Without `--package`, nothing says which module a file belongs to. Code in a `Sources` folder is taken not to reach a type in a package's `Tests` folder, unless its file imports `XCTest`, `Testing`, or a module of the package's own named for a folder the type is in. A name written through its module, such as `ModA.Foo`, means the `Foo` in the package's folder `Sources/ModA`, when the file imports ModA. When several files declare a type of one name, an edge ends on the type in the writer's file, else on the one whose file shares the most leading directories with the writer's. Of those sharing equally, it ends on a type other targets can see in a SwiftPM target the writer's file imports, such as `Sources/ModB` after `import ModB`, else on the first read, a protocol coming before other types and a typealias after them. Among same-named members that extensions add, a dotted name such as `Foo.X` keeps those of the `Foo` it starts at where the writer stands, and a `public` member of that `Foo`'s body comes before an extension's in another directory. That keeps a scan of several packages' edges within each package when each package is its own directory tree, but it is a guess: a directory's name only suggests a module, and only `--package` knows each file's module.
 
 ---
 
@@ -456,23 +462,36 @@ swiftumlbridge sequence Sources/ --entry MyService.run --depth 6
 
 Each `Type.method` pair is visited at most once regardless of depth, so cycles in the call graph are safe.
 
+Calls are drawn in the order they run: the calls of a method come right after the call to it, and those in a call's arguments come before it. See [Call order](reference.md#call-order).
+
 ### How Calls Are Resolved
 
 The extractor analyzes each `FunctionCallExprSyntax` node found in a function body. Resolution is static and pattern-based:
 
 | Call pattern | Resolution |
 |---|---|
-| `self.method()` | Resolved — same type as caller |
-| `TypeName.method()` (uppercase first letter) | Resolved — `TypeName` |
+| `self.method()`, `Self.method()` | Resolved — same type as caller |
+| `TypeName.method()` (uppercase first letter), `TypeName().method()` | Resolved — `TypeName` |
+| `TypeName()` | Resolved — `TypeName`, as `init()` |
+| `TypeName.shared.method()` | Resolved — the type of `shared` |
+| `.make()`, `.failed(1)` | Resolved — the type expected there, if it is written near the call |
 | `bareMethod()` (no receiver) | Resolved — same type as caller |
+| `print()`, `aFunctionOutsideTypes()` | Unresolved — emitted as a note |
 | `variable.method()` (lowercase first letter) | Unresolved — emitted as a note |
-| Closure call or complex expression | Unresolved — emitted as a note |
+| `TypeName.make().method()`, `TypeName.all[0].method()` | Unresolved — emitted as a note |
+| Closure call (`completion()`, `self.onSave()`) or complex expression | Unresolved — emitted as a note |
+
+See [Call resolution](reference.md#call-resolution) for how each is told.
+
+An enum case in a pattern, as in `case .failed(let code)`, isn't a call, and neither is the condition of an `#if`, such as `os(macOS)`.
+
+A nested type is drawn under the name that each call has for it. If some calls say `Order` and others `Shop.Order`, the diagram has a participant for each.
 
 Calls inside free functions (not inside a type declaration) are skipped — there is no `callerType` to assign to them.
 
 ### Async Calls
 
-When a call expression is wrapped in `await`, it is marked `isAsync = true` and rendered with a distinct arrow:
+A call that `await` is applied to, or that is the value of an `async let`, is marked `isAsync = true` and rendered with a distinct arrow:
 
 | Format | Sync arrow | Async arrow |
 |---|---|---|
@@ -483,9 +502,12 @@ When a call expression is wrapped in `await`, it is marked `isAsync = true` and 
 // Source — detected as async
 func process() async {
     await self.flush()       // isAsync = true
+    async let size = count() // isAsync = true
     self.log("done")         // isAsync = false
 }
 ```
+
+Any other call that the `await` covers, such as `total()` in `await save(total())`, is asynchronous if its method has a body in the source and is declared `async`. See [`await` detection](reference.md#sequence) for the details.
 
 ### Unresolved Calls
 
@@ -521,6 +543,8 @@ Types mode is the default. It extracts inheritance and protocol conformance edge
 
 - `class` declarations produce `.inherits` edges (solid arrows).
 - `struct`, `enum`, `actor`, and `protocol` declarations produce `.conforms` edges (dashed arrows).
+
+A nested type has edges of its own, under its name with the types around it, as `Outer.Inner`. A supertype's generic arguments are left out, so `class IntBox: Box<Int>` has an edge to `Box`.
 
 ```bash
 # Type-level dependency graph, opened in browser
@@ -583,6 +607,9 @@ swiftumlbridge deps Sources/ --exclude "Generated*"
 
 # Exclude multiple patterns
 swiftumlbridge deps Sources/ --exclude "Generated*" --exclude "Stub*"
+
+# Exclude a nested type by its own name, whatever types are around it
+swiftumlbridge deps Sources/ --exclude "CodingKeys"
 
 # Exclude a specific module from the module graph
 swiftumlbridge deps Sources/ --modules --exclude "Foundation"
@@ -703,16 +730,20 @@ The `state` subcommand auto-detects state machines in your source and renders th
 
 1. An `enum` with no associated values whose cases represent states.
 2. A property on another type, with that enum written as its type.
-3. Mutations of that property through a `switch`, such as `switch self.prop { case .x: self.prop = .y }`.
+3. Mutations of that property through a `switch`, such as `switch self.prop { case .x: self.prop = .y }` or `self.prop = switch self.prop { case .x: .y … }`.
 
 When all three are present, the candidate is reported as HIGH confidence. Partial matches produce lower ones:
 
 - **Medium**: the property has no written type, so the enum is taken from its initial value, as in `var state = Light.red`.
 - **Low**: the tool can't tell which state any assignment starts from, usually because none is in a `switch` over the property. The diagram draws those transitions from `[*]`, the start marker.
 
-The three can be in different files, as when `Job+Phase.swift` has an extension with the enum. Of several types that a name can mean, one in the property's own file is taken first, even if the property's type has a nested one in another file, and otherwise the one in the nearest folder. What is `private` or `fileprivate`, or belongs to a module that the file doesn't import, isn't considered. If the function's file has a type of its own with the name of the enum that is meant, nothing is found. So pass the folder with all of the files, and not only the one with the functions.
+The three can be in different files, as when `Job+Phase.swift` has an extension with the enum. Of several types that a name can mean, one in the property's own file is taken first, even if the property's type has a nested one in another file. Otherwise a nested one is taken before one at the top of a file, and of those alike the one in the nearest folder. What is `private` or `fileprivate`, or belongs to a module that the file doesn't import, isn't considered. A folder only counts as a module if one of the files you pass imports it. If the function's file has a type of its own with the name of the enum that is meant, the assignments in that file can be left out without a note. So can a value written through a typealias of the enum that is in another file, as in `phase = Mode.running`, unless the property is written with that typealias too. So pass the folder with all of the files, and not only the one with the functions.
 
 A type that is declared in several files, such as one for each platform, is still one candidate. It gets the lowest of their confidences.
+
+A property can be assigned as `phase`, `self.phase` or `self?.phase`. If the value is a conditional, `if` or `switch` expression, each case that it can give is a transition: two for `phase = isReady ? .running : .failed`. In `phase = switch phase { case .idle: .running … }`, each starts from the case that it is given in, and one in `default:` has no known start. A value that isn't written as a case, such as `next()`, makes none.
+
+The assignment can be anywhere in the type: in a function, in a closure of a SwiftUI `body`, in a property's `set` or `didSet`. The transition is labelled with the function that it is in, as `start()`, or else with the property, as `body`, or with `init()`, `deinit` or `subscript`. So two buttons of one `body` that set the same state are one transition, unless a `switch` over the property says that they start from different ones. An assignment directly in an initializer sets the first state and is no transition, but one in a closure there is. Outside a function, a local variable with the property's name counts only if it is handed on to the property, as in `self.phase = phase`, and a `switch` over one says something of the property only if it is a copy of it, as in `let phase = phase`, or is handed on.
 
 The exact rules are in [detection.feature](../../SwiftUMLBridge/Specs/Features/state/detection.feature), as scenarios that run as tests.
 
@@ -956,6 +987,8 @@ format: mermaid
 
 The default mode. For PlantUML, the markup is encoded and opened at [planttext.com](https://www.planttext.com). For Mermaid, the script is base64-encoded and opened at [mermaid.live](https://mermaid.live). Both editors let you view and export the diagram. Nomnoml opens at [nomnoml.com](https://nomnoml.com). SVG is written to `diagram.svg` in the temporary directory, replacing any earlier one, and opened with your default app for `.svg` files.
 
+A PlantUML diagram too big for a web address isn't opened: the command says so and exits with status 1. A class diagram of a whole library is usually that big. Use `--format svg`, which is drawn on your Mac, or draw fewer files. See [Reference → Diagrams too big for planttext.com](reference.md#diagrams-too-big-for-planttextcom).
+
 ### Browser (image only)
 
 `--output browserImageOnly` opens a direct PNG render from planttext.com for PlantUML diagrams. For every other format, this behaves identically to `browser`.
@@ -1006,7 +1039,7 @@ Each Swift type appears as a node with a stereotype indicating its kind.
 | `protocol` | `<<protocol>>` | `class "Name" as Alias <<(P,color) protocol>>` | `class Alias["Name"] { <<protocol>> }` |
 | `enum` | `<<enum>>` | `class "Name" as Alias <<(E,color) enum>>` | `class Alias["Name"] { <<enum>> }` |
 | `extension` | `<<extension>>` | `class "Name" as Alias <<(X,color) extension>>` | `class Alias["Name"] { <<extension>> }` |
-| `actor` | `<<class>>` (limitation) | Same as class | Same as class |
+| `actor` | `<<actor>>` | `class "Name" as Alias <<(A,color) actor>>` | `class Alias["Name"] { <<actor>> }` |
 | `macro` | — | `note as Name ...` | `%% macro: Name` comment |
 
 ### Relationships
@@ -1043,6 +1076,7 @@ A few things render differently between PlantUML and Mermaid:
 |---|---|---|
 | Member variable format | `name : Type` | `Type name` |
 | Static members | `{static} name` | `name$` suffix |
+| `async` and `throws` methods | `load async throws` | `load() async throws`, drawn as `load() : async throws` |
 | Nested types | `Outer +-- Inner` connection | Not rendered |
 | Macros | `note` block | `%% macro:` comment |
 | Page texts | `title`/`header`/`footer`/`legend`/`caption` blocks | `%% title:`/`header:`/`footer:` comments only |
@@ -1052,17 +1086,13 @@ A few things render differently between PlantUML and Mermaid:
 
 ## Known Limitations
 
-**Actors appear as classes.** SourceKit 6.3 on macOS 26 reports `actor` declarations with kind `source.lang.swift.decl.class`. Actors are included in class diagrams but show the `<<class>>` stereotype instead of `<<actor>>`. The internal `ElementKind.actor` case is ready for when SourceKit is updated.
-
-**`async` and `throws` labels are not shown in class diagrams.** SourceKit's `key.typename` field is the method return type, not the full signature. Class diagram member labels do not include `async` or `throws` annotations. Note: the sequence diagram extractor _does_ correctly detect `await`-wrapped calls using SwiftSyntax, so async calls are distinguished in sequence diagrams.
-
 **Macros parsed as their underlying type in class diagrams.** `@Observable`, `@Bindable`, and similar attribute macros expand to their synthesized type (class/struct), not as `source.lang.swift.decl.macro`.
 
-**Sequence diagram: variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved. These calls appear as notes (`Unresolved: doWork()`) and are not expanded further. Only `self.x()`, `TypeName.x()`, and bare `x()` calls are resolved.
+**Sequence diagram: variable-receiver calls are unresolved.** `dep.doWork()` where `dep` is a local variable or parameter cannot be statically resolved. These calls appear as notes (`Unresolved: doWork()`) and are not expanded further. `self.x()`, `Self.x()`, `TypeName.x()`, `TypeName().x()`, `TypeName.shared.x()`, `TypeName()` and bare `x()` calls are resolved, and `.x()` where its type is written near it.
 
 **Sequence diagram: entry point must exist.** If no function matches `TypeName.methodName` exactly in the parsed sources, the diagram is empty.
 
-**A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so nothing after that point, whether declarations, calls or imports, appears in any diagram. The parse still completes, and what came before it is drawn.
+**A file nested more than 256 levels deep is read only up to that point.** SwiftParser follows nesting 256 levels deep, counting each `(`, `[`, `{`, generic `<` and `#if` it is inside, type and function bodies included. Past that it reads the rest of the file as unexpected text, so no declaration, call or import after that point is in any diagram. The parse still completes, and what came before it is drawn. When the code nested that deep is itself a type, the unread text can show up as part of that type. A generic `<` counts as a level, but a chain of `<` alone is read whole: reading stops only at another kind of nesting inside it. Each command prints a warning on stderr naming the file, and the line and column where reading stopped (see [CLI Reference → Root Command](reference.md#root-command)).
 
 **A `[` nested more than 10 deep in other `[` is read as a space.** In a chain of `[` such as `[[[1]]]` or `[[[Int]]]`, SwiftParser (since swift-syntax 602) and SourceKit take time that doubles with each `[`: a 26-deep chain took 14 s, and a 248-deep one never finished. So each `[` nested more than 10 deep, and the `]` that closes it, is read as a space, and the rest of the file is read as usual. A type written that deep shows spaces where those brackets were. Each command prints a warning on stderr naming the file, line and column (see [CLI Reference → Root Command](reference.md#root-command)).
 

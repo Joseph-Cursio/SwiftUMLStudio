@@ -8,8 +8,11 @@ import SwiftUMLBridgeFramework
 /// shared, so scenarios can run in parallel.
 final class BridgeWorld {
     private struct SourceFile {
+        /// Its path in the scenario's folder.
         let name: String
         let text: String
+        /// What the command is given: the file, or the bundle that it is in.
+        let path: String
     }
 
     /// The file `Given the Swift source:` writes, which the scenario has no need to name.
@@ -27,6 +30,8 @@ final class BridgeWorld {
     var listedFiles: [String] = []
     /// The identifier of the candidate `its` means: the one a step named last.
     private var namedCandidate: String?
+    /// The component diagram of `files`, once a step has asked.
+    var foundComponents: ComponentDiagramText?
 
     /// Whether a `Given` step wrote Swift code.
     var hasSource: Bool { !files.isEmpty }
@@ -40,19 +45,49 @@ final class BridgeWorld {
     /// repair it, and the scenario would be about the repaired code, not the code it shows.
     func write(_ text: String, to name: String) throws {
         try expect(
-            name.hasSuffix(".swift") && !name.contains("/"),
-            "\"\(name)\" isn't the name of a Swift file, such as \"Job.swift\"."
+            name.hasSuffix(".swift") && Self.isInside(name),
+            "\"\(name)\" isn't the name of a Swift file, such as \"Job.swift\" or \"Jobs/Job.swift\"."
         )
-        try expect(!files.contains { $0.name == name }, "The scenario writes \(name) twice.")
+        // Two names that differ only in their case are one file on a Mac.
         try expect(
-            listedFiles.isEmpty, "The scenario has both Swift code and a list of files, and a step reads only one."
+            !files.contains { $0.name.lowercased() == name.lowercased() }, "The scenario writes \(name) twice."
         )
+        try expectNoListedFiles()
         try expectNotRead()
         try expect(
             !Parser.parse(source: text).hasError,
             "The Swift code doesn't parse, so the scenario would be about a repaired version of it."
         )
-        files.append(SourceFile(name: name, text: text))
+        files.append(SourceFile(name: name, text: text, path: name))
+    }
+
+    /// `Given the Core Data model {string}:`. XML that isn't well formed fails the step, as the
+    /// command would leave the model out without saying so.
+    func write(model text: String, to name: String) throws {
+        try expect(
+            name.hasSuffix(".xcdatamodeld") && !name.contains("/"),
+            "\"\(name)\" isn't the name of a Core Data model, such as \"School.xcdatamodeld\"."
+        )
+        try expect(
+            !files.contains { $0.path.lowercased() == name.lowercased() }, "The scenario writes \(name) twice."
+        )
+        try expectNoListedFiles()
+        try expectNotRead()
+        try expect(XMLParser(data: Data(text.utf8)).parse(), "The model isn't well-formed XML.")
+        let version = name.replacing(".xcdatamodeld", with: ".xcdatamodel")
+        files.append(SourceFile(name: "\(name)/\(version)/contents", text: text, path: name))
+    }
+
+    private func expectNoListedFiles() throws {
+        try expect(
+            listedFiles.isEmpty, "The scenario has both Swift code and a list of files, and a step reads only one."
+        )
+    }
+
+    /// Whether `path` is that of a file in the folder it starts from, written in the one plain way.
+    static func isInside(_ path: String) -> Bool {
+        !path.hasPrefix("/") && !path.isEmpty
+            && Set(path.components(separatedBy: "/")).isDisjoint(with: [".", ".."])
     }
 
     /// `Given the configuration:`. It is read as `--config` reads a file, so YAML the CLI would
@@ -127,8 +162,11 @@ final class BridgeWorld {
         return try withTemporaryFolder { folder in
             let paths = try files.map { file in
                 let url = folder.appendingPathComponent(file.name)
+                try FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+                )
                 try file.text.write(to: url, atomically: true, encoding: .utf8)
-                return url.path
+                return folder.appendingPathComponent(file.path).path
             }
             return try read(paths, folder)
         }

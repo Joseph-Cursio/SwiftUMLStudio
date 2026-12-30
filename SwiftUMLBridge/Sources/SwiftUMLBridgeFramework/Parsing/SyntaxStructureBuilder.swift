@@ -311,12 +311,17 @@ final class SyntaxStructureBuilder: SyntaxVisitor {
     /// Records a typealias with the type it names in `typename`, named as an extension of that
     /// type is (`extendedTypeName`): `Box<Int>` → `Box`, `[String: Int]` → `Dictionary`. No pass
     /// draws it; `TypeLookup` follows it, so `extension Alias` extends the aliased type (#125). An
-    /// alias of a type no extension can extend, a function type say, and one local to a body are
-    /// left out: neither can be what an extension's name means.
+    /// alias of a composition has no such name. Its parts are its `inheritedTypes`, as they are
+    /// those of a type that conforms to it (#327). An alias of any other type no extension can
+    /// extend, a function type say, and one local to a body are left out: neither can be what an
+    /// extension's or a supertype's name means.
     override func visit(_ node: TypeAliasDeclSyntax) -> SyntaxVisitorContinueKind {
-        guard let target = node.initializer.value.extendedTypeName, !isLocal(node) else { return .skipChildren }
+        let target = node.initializer.value.extendedTypeName
+        let parts = target == nil ? node.initializer.value.compositionParts : nil
+        guard target != nil || parts != nil, !node.isLocalToBody else { return .skipChildren }
         let structure = SyntaxStructure(
             accessibility: extractAccessibility(from: node.modifiers),
+            inheritedTypes: parts.map { $0.map { SyntaxStructure(name: $0.singleLineDescription) } },
             kind: .typealias,
             name: node.name.canonicalName,
             typename: target
@@ -331,11 +336,13 @@ final class SyntaxStructureBuilder: SyntaxVisitor {
         }
         return .skipChildren
     }
+}
 
-    /// Whether `node` is declared in a function, closure, accessor or statement body, where the
-    /// name it declares means something only inside that body.
-    private func isLocal(_ node: some SyntaxProtocol) -> Bool {
-        var ancestor = node.parent
+private extension SyntaxProtocol {
+    /// Whether this is declared in a function, closure, accessor or statement body, where the name
+    /// it declares means something only inside that body.
+    var isLocalToBody: Bool {
+        var ancestor = parent
         while let current = ancestor, !current.is(MemberBlockSyntax.self) {
             if current.is(CodeBlockSyntax.self) || current.is(ClosureExprSyntax.self)
                 || current.is(AccessorBlockSyntax.self) {

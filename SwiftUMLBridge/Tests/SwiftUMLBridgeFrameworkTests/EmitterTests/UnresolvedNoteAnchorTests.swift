@@ -108,7 +108,7 @@ struct UnresolvedNoteAnchorTests {
         let messages = lines.filter { $0.contains("->>") }
         switch witness {
         case .depthOne:
-            #expect(messages == ["Screen->>Store.shared: load()"])
+            #expect(messages == ["Screen->>Store: load()"])
 
         case .depthOneControl:
             #expect(messages.isEmpty)
@@ -120,9 +120,11 @@ struct UnresolvedNoteAnchorTests {
             #expect(messages == ["Screen->>Store: load()"])
 
         case .nestedResolvedFirst:
-            #expect(messages == ["Screen->>Store: load()", "Screen->>Cache: warm()", "Store->>Logger: log()"])
+            #expect(messages == ["Screen->>Store: load()", "Store->>Logger: log()", "Screen->>Cache: warm()"])
         }
-        #expect(noteIndex == lines.count - 1)
+        // `Cache.warm()` runs after the method that makes the unresolved call.
+        let later = messages.last == "Screen->>Cache: warm()" ? 1 : 0
+        #expect(noteIndex == lines.count - 1 - later)
     }
 
     // MARK: - Hand-built edges

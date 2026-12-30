@@ -3,14 +3,13 @@ import SwiftSyntax
 
 /// Walks a parsed Swift source file and extracts static call edges from function bodies.
 ///
-/// Resolved callee types:
-/// - `self.method()` → same type as caller
-/// - `TypeName.method()` (uppercase receiver) → treat as type name
-/// - `bareMethod()` → same type as caller
+/// Which type a call goes to is told in two steps (#336): `callee(of:)` goes by the call and the code around
+/// it, and `ProjectMembers.resolved(_:)` by what all of the sources declare.
 ///
-/// Unresolved:
-/// - `variable.method()` (lowercase receiver) → `isUnresolved = true`, `calleeType = nil`
-/// - Closures or complex expressions → `isUnresolved = true`
+/// Not calls: an enum case in a pattern, and the condition of an `#if`.
+///
+/// A call is asynchronous if an `await` or an `async let` is applied to it (`ExprSyntax.awaitedCalls`),
+/// and where that is a guess, `CallGraph` goes by how the method is declared.
 final class CallGraphExtractor: TypeStackVisitor {
     private var edges: [CallEdge] = []
     private var methods: Set<String> = []
@@ -18,8 +17,22 @@ final class CallGraphExtractor: TypeStackVisitor {
     private var methodStack: [String] = []
     /// The `CallBody.identifier` of each function `methodStack` names.
     private var bodyStack: [String] = []
+    /// The enum cases in the patterns read so far, which are written like calls.
+    private var casePatterns: Set<SyntaxIdentifier> = []
+    /// The calls read so far that an `await` or an `async let` is applied to, and those of them that
+    /// it can only be for.
+    private var awaitedCalls: Set<SyntaxIdentifier> = []
+    private var onlyAwaitedCalls: Set<SyntaxIdentifier> = []
+    /// The expressions read so far in which an `await` or an `async let` covers every call.
+    private var awaitedExpressions: Set<SyntaxIdentifier> = []
+    /// The closures in what the call being read is made on and passes, `nil` outside of one.
+    private var passedClosures: [ClosureExprSyntax]?
+    /// The `defer`s read so far in each of the blocks of code around, innermost last.
+    private var deferred: [[DeferStmtSyntax]] = []
     /// The file being read, which with a position tells one declaration from every other.
     private var file: URL?
+    /// What the bare names in the file mean.
+    let declarations = LocalDeclarations()
 
     // MARK: - Function declarations (push/pop methodStack)
 
@@ -34,13 +47,11 @@ final class CallGraphExtractor: TypeStackVisitor {
             if isNameable { methods.insert("\(typeName).\(methodName)") }
             bodies.append(CallBody(
                 file: file, offset: offset, type: typeName, path: typeStack.joined(separator: "."),
+                wholePath: spellOut(typeStack.joined(separator: ".")),
                 depth: typeStack.count, method: methodName,
-                parameters: node.signature.parameterClause.parameters.map {
-                    CallParameter(
-                        label: $0.firstName.canonicalName, hasDefault: $0.defaultValue != nil,
-                        isVariadic: $0.ellipsis != nil
-                    )
-                },
+                parameters: node.signature.parameterClause.parameters.map { CallParameter($0) },
+                isStatic: node.modifiers.isStatic,
+                isAsync: node.signature.effectSpecifiers?.asyncSpecifier?.tokenKind == .keyword(.async),
                 isNameable: isNameable,
                 localType: localTypeIdentifier(around: node)
             ))
@@ -60,21 +71,143 @@ final class CallGraphExtractor: TypeStackVisitor {
         return CallBody.identifier(file: file, offset: type.positionAfterSkippingLeadingTrivia.utf8Offset)
     }
 
+    // MARK: - Not calls
+
+    /// `case .failed(let code)` calls no `failed()` (#336).
+    override func visit(_ node: ExpressionPatternSyntax) -> SyntaxVisitorContinueKind {
+        casePatterns.formUnion(node.casePatterns.map(\.id))
+        return .visitChildren
+    }
+
+    /// The condition of an `#if`, as in `os(macOS)`, is a question to the compiler (#336).
+    override func visit(_ node: IfConfigClauseSyntax) -> SyntaxVisitorContinueKind {
+        if let elements = node.elements { walk(elements) }
+        return .skipChildren
+    }
+
+    // MARK: - Asynchronous calls
+
+    override func visit(_ node: AwaitExprSyntax) -> SyntaxVisitorContinueKind {
+        waitFor(node.expression)
+        return .visitChildren
+    }
+
+    /// `async let total = sum()` waits for `sum()` where `total` is read (#338).
+    override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
+        if node.modifiers.contains(where: { $0.name.tokenKind == .keyword(.async) }) {
+            for value in node.bindings.compactMap(\.initializer?.value) {
+                awaitedExpressions.insert(value.id)
+                value.branchValues.forEach(waitFor)
+            }
+        }
+        return .visitChildren
+    }
+
+    /// `await` covers what is to the right of it as well, as `second()` in `await first() + second()`.
+    override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
+        awaitedExpressions.formUnion(node.elements.drop { !$0.isAwait }.dropFirst().map(\.id))
+        return .visitChildren
+    }
+
+    private func waitFor(_ expression: ExprSyntax) {
+        awaitedCalls.formUnion(expression.awaitedCalls.map(\.id))
+        if let call = expression.onlyCall { onlyAwaitedCalls.insert(call.id) }
+        awaitedExpressions.insert(expression.id)
+    }
+
+    /// Whether an `await` or an `async let` covers `call`. One outside a closure doesn't cover what
+    /// is in it.
+    private func isCovered(_ call: FunctionCallExprSyntax) -> Bool {
+        var node: Syntax? = Syntax(call)
+        while let current = node, !current.is(CodeBlockItemSyntax.self) {
+            if awaitedExpressions.contains(current.id) { return true }
+            node = current.parent
+        }
+        return false
+    }
+
     // MARK: - Function calls
 
     override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-        guard let callerType = typeStack.last,
-              let callerMethod = methodStack.last else { return .visitChildren }
+        guard let callerType = typeStack.last, let callerMethod = methodStack.last,
+              !casePatterns.contains(node.id) else { return .visitChildren }
 
-        let isAsync = node.parent?.as(AwaitExprSyntax.self) != nil
-        var edge = resolveCallee(node: node, callerType: callerType, callerMethod: callerMethod, isAsync: isAsync)
+        // What a call is made on and passes runs before it, and a closure after (#339).
+        let passed = [Syntax(node.calledExpression), Syntax(node.arguments), node.trailingClosure.map(Syntax.init)]
+        let closures = closuresPassed(in: passed + [Syntax(node.additionalTrailingClosures)])
+
+        let isAsync = awaitedCalls.contains(node.id)
+        let callee = callee(of: node)
+        var edge = CallEdge(
+            callerType: callerType, callerMethod: callerMethod,
+            calleeType: callee.type?.name, calleeMethod: callee.method,
+            isAsync: isAsync, isUnresolved: callee.type == nil
+        )
         edge.callerBody = bodyStack.last
-        if node.trailingClosure == nil, node.additionalTrailingClosures.isEmpty {
-            edge.argumentLabels = node.arguments.map { $0.label?.canonicalName ?? "_" }
-        }
+        edge.callerPath = typeStack.joined(separator: ".")
+        edge.isAsyncIfDeclared = !onlyAwaitedCalls.contains(node.id) && isCovered(node)
+        edge.overload = CalledOverload(of: node)
+        edge.file = file
+        edge.typesAround = typesAround
+        edge.target = callee.target
+        edge.isOnType = callee.isOnType
+        edge.isToSelf = callee.type != nil && callee.type == edge.typesAround.first
+        edge.calleePaths = callee.type?.paths ?? []
         if !edge.isUnresolved { locateCallee(of: &edge, at: node) }
         edges.append(edge)
+
+        walkCode(of: closures)
+        return .skipChildren
+    }
+
+    /// A closure passed to a subscript runs there, before the call that its value is for.
+    override func visit(_ node: SubscriptCallExprSyntax) -> SyntaxVisitorContinueKind {
+        walk(node.calledExpression)
+        let passed = [Syntax(node.arguments), node.trailingClosure.map(Syntax.init)]
+        walkCode(of: closuresPassed(in: passed + [Syntax(node.additionalTrailingClosures)]))
+        return .skipChildren
+    }
+
+    /// Walks `passed`, but for the code of the closures in it, which it gives.
+    private func closuresPassed(in passed: [Syntax?]) -> [ClosureExprSyntax] {
+        let outerClosures = passedClosures
+        defer { passedClosures = outerClosures }
+        passedClosures = []
+        for node in passed.compactMap(\.self) { walk(node) }
+        return passedClosures ?? []
+    }
+
+    private func walkCode(of closures: [ClosureExprSyntax]) {
+        let outerClosures = passedClosures
+        defer { passedClosures = outerClosures }
+        passedClosures = nil
+        for closure in closures { walk(closure.statements) }
+    }
+
+    /// The code of a closure that a call is passed waits for the call.
+    override func visit(_ node: ClosureExprSyntax) -> SyntaxVisitorContinueKind {
+        guard passedClosures != nil else { return .visitChildren }
+        if let signature = node.signature { walk(signature) }
+        passedClosures?.append(node)
+        return .skipChildren
+    }
+
+    /// A `defer` runs at the end of the code around it, the last one first.
+    override func visit(_ node: DeferStmtSyntax) -> SyntaxVisitorContinueKind {
+        guard !deferred.isEmpty else { return .visitChildren }
+        deferred[deferred.count - 1].append(node)
+        return .skipChildren
+    }
+
+    /// The code under an `#if` is part of the code around it.
+    override func visit(_ node: CodeBlockItemListSyntax) -> SyntaxVisitorContinueKind {
+        if node.parent?.is(IfConfigClauseSyntax.self) != true { deferred.append([]) }
         return .visitChildren
+    }
+
+    override func visitPost(_ node: CodeBlockItemListSyntax) {
+        guard node.parent?.is(IfConfigClauseSyntax.self) != true else { return }
+        for statement in deferred.removeLast().reversed() { walk(statement.body) }
     }
 
     /// Which body a resolved call reaches, where the name alone cannot say (#235). A bare call
@@ -91,97 +224,13 @@ final class CallGraphExtractor: TypeStackVisitor {
                 return
             }
         }
-        if edge.calleeType == edge.callerType, isSelfCall(called) {
+        if edge.isToSelf {
             edge.calleeLocalType = localTypeIdentifier(around: node)
         } else if let calleeType = edge.calleeType, let local = node.localType(named: calleeType) {
             edge.calleeLocalType = CallBody.identifier(
                 file: file, offset: local.positionAfterSkippingLeadingTrivia.utf8Offset
             )
         }
-    }
-
-    /// Whether `called` calls into `self`: a bare name, `.name`, `self.name` or `self().name`.
-    private func isSelfCall(_ called: ExprSyntax) -> Bool {
-        if called.is(DeclReferenceExprSyntax.self) { return true }
-        guard let member = called.as(MemberAccessExprSyntax.self) else { return false }
-        guard let base = member.base else { return true }
-        let receiver = base.as(FunctionCallExprSyntax.self)?.calledExpression ?? base
-        return receiver.as(DeclReferenceExprSyntax.self)?.baseName.expressionName == "self"
-    }
-
-    // MARK: - Resolution
-
-    private func resolveCallee(
-        node: FunctionCallExprSyntax,
-        callerType: String,
-        callerMethod: String,
-        isAsync: Bool
-    ) -> CallEdge {
-        let calledExpr = node.calledExpression
-
-        if let memberAccess = calledExpr.as(MemberAccessExprSyntax.self) {
-            return resolveMemberAccess(
-                memberAccess, callerType: callerType,
-                callerMethod: callerMethod, isAsync: isAsync
-            )
-        }
-        if let declRef = calledExpr.as(DeclReferenceExprSyntax.self) {
-            let methodName = declRef.baseName.canonicalName
-            return CallEdge(
-                callerType: callerType, callerMethod: callerMethod,
-                calleeType: callerType, calleeMethod: methodName,
-                isAsync: isAsync, isUnresolved: false
-            )
-        }
-        // Closure or other complex expression — unresolved
-        let rawDesc = calledExpr.singleLineDescription
-        return CallEdge(
-            callerType: callerType, callerMethod: callerMethod,
-            calleeType: nil, calleeMethod: rawDesc,
-            isAsync: isAsync, isUnresolved: true
-        )
-    }
-
-    private func resolveMemberAccess(
-        _ memberAccess: MemberAccessExprSyntax,
-        callerType: String,
-        callerMethod: String,
-        isAsync: Bool
-    ) -> CallEdge {
-        let methodName = memberAccess.declName.baseName.canonicalName
-        guard let base = memberAccess.base else {
-            return CallEdge(
-                callerType: callerType, callerMethod: callerMethod,
-                calleeType: callerType, calleeMethod: methodName,
-                isAsync: isAsync, isUnresolved: false
-            )
-        }
-        // A type written as the receiver, or as what makes it, is named as an extension of it is
-        // listed: `Foo<Int>.make()`, `Outer<Int>.Inner.make()`, `[Int].make()` and `Foo<Int>().run()`
-        // call into `Foo`, `Outer.Inner`, `Array` and `Foo` (#66). Each name in it reads as Swift
-        // reads it, so `` `Plain`.make() `` calls into `Plain` (#123).
-        let called = base.as(FunctionCallExprSyntax.self)?.calledExpression
-        let baseText: String
-        if let typeName = (called ?? base).typeReferenceName {
-            baseText = typeName
-        } else if let declRef = called?.as(DeclReferenceExprSyntax.self) {
-            baseText = declRef.baseName.canonicalName
-        } else {
-            baseText = base.singleLineDescription
-        }
-        // `self.refresh()`, or `self().refresh()` through `callAsFunction`. Told from the token, so
-        // a comment beside it does not count and `` `self` `` is `self` as well, though
-        // `canonicalName` keeps its backticks.
-        let isSelf = (called ?? base).as(DeclReferenceExprSyntax.self)?.baseName.expressionName == "self"
-        // `Alias.make()` calls into the aliased type (#125).
-        let resolvedType: String? = isSelf ? callerType
-            : baseText.first?.isUppercase == true ? resolveTypeName(baseText) : nil
-        let unresolved = resolvedType == nil && !isSelf
-        return CallEdge(
-            callerType: callerType, callerMethod: callerMethod,
-            calleeType: resolvedType, calleeMethod: methodName,
-            isAsync: isAsync, isUnresolved: unresolved
-        )
     }
 
     // MARK: - Static factory
@@ -193,6 +242,10 @@ final class CallGraphExtractor: TypeStackVisitor {
         /// Every function with a body in a type, in the order it is written, which calls are
         /// filed under.
         let bodies: [CallBody]
+        /// The names of the types in the file.
+        let typeNames: ProjectTypeNames
+        /// What the types in the file have, and the functions outside them.
+        let members: FileMembers
     }
 
     /// Parse `source` and extract all call edges and method definitions. With the project's
@@ -207,59 +260,16 @@ final class CallGraphExtractor: TypeStackVisitor {
             extractor.file = file
             let imports = ImportExtractor.importedModules(in: sourceFile)
             extractor.resolveTypeName = { aliases.resolve($0, in: file, imports: imports) }
+            extractor.spellOut = { aliases.spelledOut($0, in: file, imports: imports) }
             extractor.walk(sourceFile)
+            let members = TypeMembersVisitor(file: file)
+            members.resolveTypeName = extractor.resolveTypeName
+            members.spellOut = extractor.spellOut
+            members.walk(sourceFile)
             return ExtractionResult(
-                edges: extractor.edges, methods: Array(extractor.methods).sorted(), bodies: extractor.bodies
+                edges: extractor.edges, methods: Array(extractor.methods).sorted(), bodies: extractor.bodies,
+                typeNames: TypeNamesVisitor.typeNames(in: sourceFile), members: members.members
             )
         }
-    }
-
-    /// The one body an entry typed as `name.method`, where `name` can come to any of `types`
-    /// (`TypeAliasResolver.entryTypes(of:)`), is drawn from, and `nil` when none is. Sequence and
-    /// activity diagrams both start from it, so they draw the same code (#235). A body counts
-    /// however little it does: a `run` with no calls is still that type's. Only a member that can
-    /// be named from outside a body counts, so not a function local to a body, nor a member of a
-    /// type local to one. Each of `types` in turn: a top-level type's body or an extension filed
-    /// under that spelling, so `extension OB.IB` is `OB.IB` whichever file is read first, then a
-    /// nested type whose whole spelling it is, so `OB.IB.run` is the `run` of an `IB` declared
-    /// inside `OB`. Failing every type, a nested type of the innermost name `name` was typed as,
-    /// which is how the entry list offers it: `IB` from a typealias is the top-level `IB`, not
-    /// `OC.IB` (#234). Where several bodies are met, as overloads, or as same-named nested types,
-    /// the first is drawn, in the order the files were read and the code is written in each.
-    static func entryBody(
-        named name: String, among types: [String], method: String, in bodies: [CallBody]
-    ) -> CallBody? {
-        let named = bodies.filter { $0.isNameable && $0.method == method }
-        for type in types {
-            if let body = named.first(where: { $0.depth == 1 && $0.path == type }) { return body }
-            if let body = named.first(where: { $0.depth > 1 && $0.path == type }) { return body }
-        }
-        return named.first { $0.depth > 1 && ($0.type == name || $0.path == name) }
-    }
-
-    /// Collect every `Type.method` entry point defined across the given source paths.
-    static func entryPoints(for paths: [String]) -> [String] {
-        let sources = readSources(for: paths)
-        let aliases = TypeAliasResolver(sources: sources)
-        var allMethods = Set<String>()
-        for source in sources {
-            allMethods.formUnion(extract(from: source.contents, file: source.file, aliases: aliases).methods)
-        }
-        return allMethods.sorted()
-    }
-
-    /// Every readable Swift file under `paths`, in `FileCollector` order, with its contents.
-    static func readSources(for paths: [String]) -> [(file: URL, contents: String)] {
-        FileCollector().getFiles(for: paths).compactMap { file in
-            (try? String(contentsOf: file, encoding: .utf8)).map { (file, $0) }
-        }
-    }
-
-    /// An entry point as it was typed in, such as the halves of the CLI's `--entry`, named as
-    /// `entryPoints(for:)` lists it: each name, and each component of a dotted type, as Swift
-    /// reads it. So `` `Plain`.helper `` is `Plain.helper`, which it calls (#123), and
-    /// `Keyed.default` is `` Keyed.`default` ``, as a call written `self.default()` names it (#130).
-    static func listedEntryPoint(type: String, method: String) -> (type: String, method: String) {
-        (type.canonicalDottedName, method.canonicalMemberIdentifier)
     }
 }

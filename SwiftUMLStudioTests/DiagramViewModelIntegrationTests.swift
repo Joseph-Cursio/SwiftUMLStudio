@@ -7,6 +7,7 @@ import Testing
 
 // MARK: - DiagramViewModel Integration Tests
 
+/// `DiagramGenerationPipelineTests` covers class diagrams, type dependencies and saving.
 @Suite("DiagramViewModel Integration") @MainActor
 struct DiagramViewModelIntegrationTests {
 
@@ -31,21 +32,7 @@ struct DiagramViewModelIntegrationTests {
         await viewModel.currentTask?.value
     }
 
-    // MARK: Class Diagram
-    //
-    // ClassDiagramGenerator uses SyntaxStructure.create(from:), which loads sourcekitd via
-    // SourceKitten's Loader.load(path:). The Xcode app test runner does not set up the
-    // toolchain environment that sourcekitd requires, so these tests crash with an
-    // assertionFailure inside library_wrapper_SourceKit.swift.
-    //
-    // The SourceKit-based generation pipeline is covered by ClassDiagramGeneratorTests in
-    // the SwiftUMLBridgeFramework package test suite (run via `swift test`), where the
-    // toolchain environment is configured correctly.
-
     // MARK: Sequence Diagram
-    //
-    // SequenceDiagramGenerator uses SwiftSyntax's pure Swift parser (CallGraphExtractor),
-    // NOT SourceKit. These tests run fine in the Xcode test host.
 
     @Test("generateSequenceDiagram produces a script with the entry point in the title")
     @MainActor
@@ -112,9 +99,6 @@ struct DiagramViewModelIntegrationTests {
     }
 
     // MARK: Dependency Graph
-    //
-    // DependencyGraphGenerator in .modules mode uses ImportExtractor (plain string parsing,
-    // no SourceKit). The .types mode DOES use SourceKit and hangs in the Xcode test host.
 
     @Test("generateDependencyGraph (modules) produces a script containing imported module names")
     @MainActor

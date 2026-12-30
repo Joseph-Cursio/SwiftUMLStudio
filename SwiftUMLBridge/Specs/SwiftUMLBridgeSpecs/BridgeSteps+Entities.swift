@@ -4,6 +4,9 @@ import SwiftUMLBridgeFramework
 extension BridgeSteps {
     /// The steps on ER diagrams.
     static func defineEntitySteps(in registry: inout StepRegistry<BridgeWorld>) throws {
+        try registry.define("the Core Data model {string}:") { world, context in
+            try world.write(model: context.docString().content, to: context.text(at: 0))
+        }
         try registry.define("the entities are:") { world, context in
             let columns = try world.entityDiagram().columns()
             // A marker the table has no column for would be left out of the documentation unnoticed.

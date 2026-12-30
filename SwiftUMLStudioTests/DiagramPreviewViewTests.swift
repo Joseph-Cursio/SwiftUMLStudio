@@ -162,4 +162,47 @@ struct DiagramPreviewViewTests {
         #expect(viewModel.restoredScript == nil)
         #expect(viewModel.isGenerating)
     }
+
+    // MARK: - Too big for planttext.com
+
+    /// The card, for a too big script in `mode` whose source is at hand.
+    private func tooBigCard(
+        mode: DiagramMode, viewModel: DiagramViewModel
+    ) async throws -> PlantTextTooBigCard {
+        viewModel.selectedPaths = ["/tmp/Foo.swift"]
+        viewModel.diagramMode = mode
+        viewModel.diagramFormat = .plantuml
+        viewModel.restoredScript = PlantUMLConsentTestSupport.tooBigScript()
+        let view = DiagramPreviewView(viewModel: viewModel, consent: PlantUMLConsentTestSupport.makeConsent())
+        return try await view.inspectHosted { view in
+            try view.find(ViewType.View<PlantTextTooBigCard>.self, traversal: .depthFirst).actualView()
+        }
+    }
+
+    @Test("a too big diagram is offered as SVG, and switching regenerates it")
+    func tooBigOffersSVG() async throws {
+        let viewModel = DiagramViewModel(persistenceController: .init(inMemory: true))
+        defer { viewModel.currentTask?.cancel() }
+
+        let useSVG = try #require(try await tooBigCard(mode: .classDiagram, viewModel: viewModel).onUseSVG)
+        useSVG()
+
+        #expect(viewModel.diagramFormat == .svg)
+        #expect(viewModel.isGenerating)
+    }
+
+    @Test("a too big state or ER diagram has no SVG, and is offered as Mermaid", arguments: [
+        DiagramMode.stateMachine, .erDiagram,
+    ])
+    func tooBigWithoutSVGOffersMermaid(mode: DiagramMode) async throws {
+        let viewModel = DiagramViewModel(persistenceController: .init(inMemory: true))
+        defer { viewModel.currentTask?.cancel() }
+
+        let card = try await tooBigCard(mode: mode, viewModel: viewModel)
+        #expect(card.onUseSVG == nil)
+        let useMermaid = try #require(card.onUseMermaid)
+        useMermaid()
+
+        #expect(viewModel.diagramFormat == .mermaid)
+    }
 }

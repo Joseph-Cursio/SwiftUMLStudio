@@ -58,6 +58,14 @@ extension SyntaxStructure {
         return actualElement
     }
 
+    /// A method's `async` and `throws`, each after a space, to follow its name: ` async throws`,
+    /// or empty for a method with neither. `rethrows` and `throws(Failure)` count as `throws`.
+    /// `SyntaxStructureBuilder` records them in a method's `typename`, which holds no return type.
+    var effectsLabel: String {
+        let effects = typename ?? ""
+        return (effects.contains("async") ? " async" : "") + (effects.contains("throws") ? " throws" : "")
+    }
+
     /// Whether any of the given exclude glob patterns matches one of this element's `excludeNames`.
     func isExcluded(byPatterns patterns: [String]?) -> Bool {
         guard let patterns else { return false }

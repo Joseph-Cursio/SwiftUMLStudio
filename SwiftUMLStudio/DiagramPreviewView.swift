@@ -33,10 +33,12 @@ struct DiagramPreviewView: View {
         ) {
             LayoutFallbackBanner(reason: reason)
         }
-        if let places = SourceReadNoticeBanner.places(
-            for: viewModel.sourceReadNotices, isGenerating: viewModel.isGenerating
-        ) {
-            SourceReadNoticeBanner(places: places)
+        ForEach(SourceReadNotices.Kind.allCases, id: \.self) { kind in
+            if let places = SourceReadNoticeBanner.places(
+                for: viewModel.shownReadNotices, of: kind, isGenerating: viewModel.isGenerating
+            ) {
+                SourceReadNoticeBanner(kind: kind, places: places)
+            }
         }
     }
 
@@ -75,7 +77,8 @@ struct DiagramPreviewView: View {
                 script: script,
                 requestedFormat: viewModel.diagramFormat,
                 consent: consent,
-                onUseMermaid: useMermaid
+                onUseMermaid: useMermaid,
+                onUseSVG: useSVG
             )
         }
     }
@@ -161,6 +164,11 @@ struct DiagramPreviewView: View {
     private var useMermaid: (() -> Void)? {
         guard viewModel.canRegenerate else { return nil }
         return { viewModel.switchToMermaid() }
+    }
+
+    private var useSVG: (() -> Void)? {
+        guard viewModel.canRegenerate, viewModel.diagramMode.hasSVG else { return nil }
+        return { viewModel.switchToSVG() }
     }
 
     private var showsViewportControls: Bool {

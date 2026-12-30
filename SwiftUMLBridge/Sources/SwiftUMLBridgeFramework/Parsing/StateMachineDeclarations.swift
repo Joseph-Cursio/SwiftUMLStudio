@@ -39,15 +39,16 @@ final class StateMachineDeclarations: SyntaxVisitor {
     /// clause of an `#if`, or a static one as well.
     private var members: [DeclaredTypes.Path: [String: [StateMachineMember]]] = [:]
 
-    /// The names of the variables inside each initializer, accessor and closure that is a member of a type.
-    private var localNames: [SyntaxIdentifier: Set<String>] = [:]
+    private typealias WrittenTypes = [String: [String: (name: String, isInferred: Bool)]]
 
-    /// The type that the last variable with each name is written with, by what its host is called there.
+    /// The type that the last property with each name is written with, by what its host is called there.
     ///
     /// It is what properties were known by before their types were looked up, and it still is where the
-    /// file doesn't say for certain what a property's type is. So it is kept as it was: a variable of an
-    /// initializer or accessor counts too, and two types with one name are one.
-    private var lastWrittenTypes: [String: [String: (name: String, isInferred: Bool)]] = [:]
+    /// file doesn't say for certain what a property's type is. So two types with one name are one.
+    private var lastWrittenTypes: WrittenTypes = [:]
+    /// The same for the variables of initializers, accessors and closures. One often has the value of the property
+    /// with its name, so its type tells the property's if that isn't written in a way that can be read.
+    private var variableTypes: WrittenTypes = [:]
 
     /// The names of Swift's own functions for printing that the file gives to something else, such as a
     /// function, a parameter or a closure.
@@ -89,21 +90,19 @@ final class StateMachineDeclarations: SyntaxVisitor {
             let isInferred = binding.typeAnnotation == nil
             let typeName = binding.typeAnnotation?.type.canonicalDescription
                 ?? Self.inferTypeFromInitializer(binding.initializer?.value)
-            if let typeName {
-                lastWrittenTypes[hostName, default: [:]][name] = (typeName, isInferred)
+            guard node.parent?.is(MemberBlockItemSyntax.self) == true else {
+                if let typeName { variableTypes[hostName, default: [:]][name] = (typeName, isInferred) }
+                continue
             }
-            if node.parent?.is(MemberBlockItemSyntax.self) == true {
-                members[host, default: [:]][name, default: []].append(StateMachineMember(
-                    hostName: hostName, type: stateType(of: binding),
-                    writtenType: Self.writtenType(of: binding),
-                    typeInferred: isInferred,
-                    accessedNames: binding.accessorBlock.flatMap { AccessedNames(in: $0) },
-                    initialValue: binding.initializer?.value,
-                    isStatic: node.modifiers.contains { ["static", "class"].contains($0.name.text) }
-                ))
-            } else if let member = Self.member(around: node) {
-                localNames[member, default: []].insert(name)
-            }
+            if let typeName { lastWrittenTypes[hostName, default: [:]][name] = (typeName, isInferred) }
+            members[host, default: [:]][name, default: []].append(StateMachineMember(
+                hostName: hostName, type: stateType(of: binding),
+                writtenType: Self.writtenType(of: binding),
+                typeInferred: isInferred,
+                accessedNames: binding.accessorBlock.flatMap { AccessedNames(in: $0) },
+                initialValue: binding.initializer?.value,
+                isStatic: node.modifiers.contains { ["static", "class"].contains($0.name.text) }
+            ))
         }
         return .visitChildren
     }
@@ -135,11 +134,6 @@ final class StateMachineDeclarations: SyntaxVisitor {
         return name.first?.isUppercase == true ? name : nil
     }
 
-    /// The member of a type that `node` is in.
-    private static func member(around node: some SyntaxProtocol) -> SyntaxIdentifier? {
-        sequence(first: Syntax(node), next: \.parent).first { $0.is(MemberBlockItemSyntax.self) }?.id
-    }
-
     // MARK: - Function declarations
 
     override func visit(_: FunctionDeclSyntax) -> SyntaxVisitorContinueKind {
@@ -160,9 +154,7 @@ final class StateMachineDeclarations: SyntaxVisitor {
 
     /// The `property` of the type around `node`, if it can hold a state.
     func property(_ name: String, seenFrom node: some SyntaxProtocol) -> StateMachinePropertyInfo? {
-        // A function inside an initializer that has a variable with the name may mean that one.
-        let isLocal = Self.member(around: node).flatMap { localNames[$0]?.contains(name) } ?? false
-        let declared = isLocal ? [] : types.path(around: node).flatMap { members[$0]?[name] } ?? []
+        let declared = types.path(around: node).flatMap { members[$0]?[name] } ?? []
         if let last = declared.last, last.type != .unknown, declared.allSatisfy({ $0.type == last.type }) {
             guard case .states(let path) = last.type else { return nil }
             return certainProperty(name, declared: declared, stateType: path, seenFrom: node)
@@ -172,11 +164,14 @@ final class StateMachineDeclarations: SyntaxVisitor {
             guard types.states(of: path) != nil else { return nil }
             return certainProperty(name, declared: declared, stateType: path, seenFrom: node)
         }
-        guard let hostName = types.shownName(around: node), let written = lastWrittenTypes[hostName]?[name],
-              let path = types.lastEnum(named: written.name) else { return nil }
-        return StateMachinePropertyInfo(
-            name: name, hostName: hostName, stateType: path, isCertain: false, typeInferred: written.isInferred
-        )
+        guard let hostName = types.shownName(around: node) else { return nil }
+        for written in [lastWrittenTypes, variableTypes].compactMap({ $0[hostName]?[name] }) {
+            guard let path = types.lastEnum(named: written.name) else { continue }
+            return StateMachinePropertyInfo(
+                name: name, hostName: hostName, stateType: path, isCertain: false, typeInferred: written.isInferred
+            )
+        }
+        return nil
     }
 
     private func certainProperty(
@@ -204,8 +199,10 @@ final class StateMachineDeclarations: SyntaxVisitor {
     /// Whether another file may have the property that stores the value of `property`, which is computed.
     func lacksStore(of property: String, in host: DeclaredTypes.Path) -> Bool {
         accessedNames(of: property, in: host)?.storing.contains { name in
-            // `_phase` is also the wrapper of `phase`.
-            [name, String(name.drop { "_$".contains($0) })].allSatisfy { members[host]?[$0] == nil }
+            guard members[host]?[name] == nil else { return false }
+            // `_phase` is also the wrapper of `phase`, unless that is computed.
+            let wrapped = members[host]?[String(name.drop { "_$".contains($0) })] ?? []
+            return wrapped.allSatisfy { $0.accessedNames != nil }
         } ?? false
     }
 

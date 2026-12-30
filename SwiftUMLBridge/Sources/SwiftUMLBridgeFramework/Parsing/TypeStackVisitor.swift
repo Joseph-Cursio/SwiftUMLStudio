@@ -18,6 +18,9 @@ class TypeStackVisitor: SyntaxVisitor {
     /// receiver are written with: `TypeAliasResolver.resolve(_:in:)` follows typealiases (#125).
     /// The name itself by default.
     var resolveTypeName: (String) -> String = \.self
+    /// The name of a type with the typealias that it starts with read
+    /// (`TypeAliasResolver.spelledOut`). The name itself by default.
+    var spellOut: (String) -> String = \.self
 
     override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind {
         typeStack.append(node.name.canonicalName)

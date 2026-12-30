@@ -24,6 +24,7 @@ struct PlantTextCallSiteTests {
             .filter { file in
                 let source = try String(contentsOf: file, encoding: .utf8)
                 return source.contains("planttext.com/api")
+                    || source.contains("PlantTextURL")
                     || source.contains("WebView(url:")
                     || source.contains("BrowserPresenter")
             }
