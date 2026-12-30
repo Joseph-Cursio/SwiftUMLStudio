@@ -3,6 +3,7 @@
 ///
 /// `@Relationship(inverse:)` on either side says it. Without it, SwiftData looks for the inverse itself. What it
 /// takes isn't documented, so `isInferred` is from comparing with the schemas that it makes of random models.
+/// With several models it can also depend on the order in which a schema lists them, which isn't known here.
 struct ERRelationshipPairs {
     private let properties: [ERRelationshipProperty]
     /// The other side of each property that has one, both by their indices. A property can be its own.
@@ -32,9 +33,11 @@ struct ERRelationshipPairs {
 
     /// Whether SwiftData takes `other`, the only property from the target back, as the inverse of the property
     /// at `index`. It has to be optional, and the property the only one of `siblings`, those between the same
-    /// models, that can have an inverse: one that must have a value can't.
+    /// models, that can have an inverse: one that must have a value, or has `inverse: nil`, can't.
     private func isInferred(_ other: Int, for index: Int, among siblings: [Int]) -> Bool {
-        let canHaveInverse = siblings.filter { properties[$0].end.cardinality != .exactlyOne }
+        let canHaveInverse = siblings.filter {
+            properties[$0].end.cardinality != .exactlyOne && properties[$0].inverse != .absent
+        }
         return canHaveInverse == [index] && properties[other].end.isOptional
             && properties[index].inverse == .unwritten && properties[other].inverse == .unwritten
     }

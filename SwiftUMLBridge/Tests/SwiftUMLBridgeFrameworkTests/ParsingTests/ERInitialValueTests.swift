@@ -40,6 +40,7 @@ struct ERInitialValueTests {
         "makeCode()", "defaultTitle", "Defaults.title", "Genre.fiction.rawValue", "Code.make()", "Date.formats",
         "flag ? 1 : 2", "{ 1 }()", "[makeCode()]", #"["a", 1]"#, "Date() + 5", "1 << 3", "-offset", "order.uuidString",
         "1 < 2", "Date().timeIntervalSince1970", "Set(tags)", "Dictionary(pairs) { $1 }", "[1] as Set", "[1] as [_]",
+        "Unread.Units(rawValue: 1)",
     ])
     func notTold(value: String) {
         #expect(attributes("var it = \(value)") == ["it: Any"])
@@ -67,11 +68,20 @@ struct ERInitialValueTests {
         (#"URL(string: "x")"#, "URL?"), (#"UUID(uuidString: "x")"#, "UUID?"), (#"Int("5")"#, "Int?"),
         ("Int(exactly: 5.5)", "Int?"), (#"Decimal(string: "1")"#, "Decimal?"), ("Genre(rawValue: 1)", "Genre?"),
         (#"[URL(string: "a")]"#, "[URL?]"), ("Int(5.5)", "Int"), (#"URL(fileURLWithPath: "x")"#, "URL"),
-        ("Options(rawValue: 1)", "Options"),
+        ("Options(rawValue: 1)", "Options"), (#"Int64("5")"#, "Int64?"), (#"UInt8("5" + "6")"#, "UInt8?"),
+        ("Int64(5)", "Int64"), ("String(bytes: [1], encoding: .utf8)", "String?"),
+        ("URL(dataRepresentation: Data(), relativeTo: nil)", "URL?"),
     ])
     func failable(value: String, type: String) {
         let declarations = "enum Genre: Int { case fiction }\nstruct Options: OptionSet { let rawValue: Int }"
         #expect(attributes("var it = \(value)", beside: declarations) == ["it: \(type)"])
+    }
+
+    @Test("an initializer of a type that may be the project's own isn't taken for Foundation's")
+    func typeInOneClause() {
+        #expect(attributes(
+            #"var it = URL(string: "x")"#, beside: "#if DEBUG\nstruct URL { init(string: String) {} }\n#endif"
+        ) == ["it: URL"])
     }
 
     @Test("a clause that tells the type is used if the first one doesn't")

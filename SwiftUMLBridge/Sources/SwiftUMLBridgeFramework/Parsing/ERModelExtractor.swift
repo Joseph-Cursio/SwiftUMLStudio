@@ -11,7 +11,7 @@ import SwiftSyntax
 /// * The type of a property that has no written one is told from its initial value. If that doesn't tell
 ///   it, the property is drawn as `Any`, not left out (#340).
 /// * Members and attributes inside `#if` are read in every clause. A property declared in more
-///   than one clause is one property, and the first clause's declaration wins (#135).
+///   than one clause is one property, and the first clause that tells its type wins (#135).
 /// * A property is a relationship if it has `@Relationship`, or if its type is an `@Model` class of any of
 ///   the files. The name is looked up as Swift does it, through typealiases too (#341): see `ERModelLookup`.
 /// * `ERRelationshipPairs` tells which two properties are one relationship.
@@ -45,12 +45,16 @@ struct ERModelExtractor {
     }
 
     /// The `@Model` classes in `files`, which can have relationships to those in another file (#341).
+    ///
+    /// Each file is read in a run of its own, as a run only looks when it starts whether the caller is
+    /// cancelled. In a single one, a cancelled caller would wait for all files (#236).
     static func extract(from files: [URL]) -> ERModel {
-        ParsingStack.run {
-            model(of: files.compactMap { url in
-                (try? String(contentsOf: url, encoding: .utf8)).map { ERModelFile($0, at: url) }
-            })
+        let read = files.compactMap { url in
+            (try? String(contentsOf: url, encoding: .utf8)).map { source in
+                ParsingStack.run { ERModelFile(source, at: url) }
+            }
         }
+        return ParsingStack.run { model(of: read) }
     }
 
     private static func model(of files: [ERModelFile]) -> ERModel {

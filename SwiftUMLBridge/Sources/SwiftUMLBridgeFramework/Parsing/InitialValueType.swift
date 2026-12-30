@@ -60,6 +60,10 @@ struct InitialValueType {
         guard callee.typeReferenceName != nil, let type = Self.spelled(callee) else { return nil }
         if let result = Self.functions[type] { return result }
         if Self.genericTypes.contains(type) { return name(of: type, madeFrom: call.arguments) }
+        if call.arguments.first?.label?.text == "rawValue", declaration(of: callee) == nil {
+            // An enum gives an optional and an option set doesn't.
+            return nil
+        }
         return isFailable(callee, with: call.arguments) ? type + "?" : type
     }
 
@@ -86,11 +90,15 @@ struct InitialValueType {
             return false
         }
         let label = first.label?.text
-        let path = types.meaning(of: names, seenFrom: callee).path
-        if label == "rawValue" { return path.map(types.isEnum) ?? true }
+        if label == "rawValue" { return declaration(of: callee).map(types.isEnum) ?? false }
         guard isSwiftsOwn(names, seenFrom: callee) else { return false }
-        if label == nil { return Self.readFromText.contains(type) && first.expression.is(StringLiteralExprSyntax.self) }
-        return Self.failableLabels[type] == label || label == "exactly"
+        guard let label else { return Self.readFromText.contains(type) && name(of: first.expression) == "String" }
+        return Self.failableLabels[type]?.contains(label) == true || label == "exactly"
+    }
+
+    /// Where the type that `callee` names is declared, if that is read.
+    private func declaration(of callee: ExprSyntax) -> DeclaredTypes.Path? {
+        callee.writtenType.flatMap { types.meaning(of: $0.names, seenFrom: callee).path }
     }
 
     /// A case of an enum that is read, or a member of one of Swift's own types that is known to be of
@@ -135,9 +143,14 @@ struct InitialValueType {
         "CFAbsoluteTimeGetCurrent": "Double", "NSHomeDirectory": "String", "NSLocalizedString": "String",
         "NSTemporaryDirectory": "String", "NSUserName": "String",
     ]
-    private static let readFromText: Set<String> = ["Bool", "Double", "Float", "Int"]
-    private static let failableLabels = [
-        "Data": "base64Encoded", "Decimal": "string", "String": "data", "URL": "string", "UUID": "uuidString",
+    private static let readFromText: Set<String> = [
+        "Bool", "Double", "Float",
+        "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64",
+    ]
+    private static let failableLabels: [String: Set<String>] = [
+        "Data": ["base64Encoded"], "Decimal": ["string"],
+        "String": ["bytes", "data", "validatingCString", "validatingUTF8"],
+        "URL": ["dataRepresentation", "string"], "UUID": ["uuidString"],
     ]
     private static let ownConstants: [String: Set<String>] = [
         "Date": ["now", "distantPast", "distantFuture"],

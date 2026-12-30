@@ -204,13 +204,15 @@ struct EscapedNameEdgeCaseTests {
             }
             @Model final class Item {
                 var owner: Account?
+                var user: Account?
                 init() {}
             }
             """
         let model = ERModelExtractor.extract(from: source)
         let control = ERModelExtractor.extract(from: unescaped(source))
         #expect(control.entities.flatMap(\.attributes).contains { $0.name == "code" && $0.isUnique })
-        #expect(control.relationships.count == 1)
+        // With `user`, `owner` is the inverse of `items` only because `inverse:` says so.
+        #expect(control.relationships.count == 2)
         #expect(model == control)
     }
 

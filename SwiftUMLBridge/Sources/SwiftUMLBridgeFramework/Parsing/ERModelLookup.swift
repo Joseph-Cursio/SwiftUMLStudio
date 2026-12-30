@@ -31,7 +31,7 @@ struct ERModelLookup {
                           paths.allSatisfy({ found[$0, default: other] == other }),
                           chosen[other, default: []].insert(position).inserted else { continue }
                     for path in paths { found[path] = other }
-                    further.walk(ParsingStack.parse(outline.text))
+                    further.walk(ParsingStack.parse(outline.text, recordsNotices: false))
                 }
             }
             waiting = known.withAliases(further.found).subtracting(names)
@@ -44,7 +44,8 @@ struct ERModelLookup {
         guard let tree = files[index].models.first?.root.as(SourceFileSyntax.self) else {
             preconditionFailure("a file without models has no properties to look up")
         }
-        types = DeclaredTypes(in: tree, with: texts.map { ParsingStack.parse($0) })
+        // What there is to say of these files was recorded when they were read.
+        types = DeclaredTypes(in: tree, with: texts.map { ParsingStack.parse($0, recordsNotices: false) })
     }
 
     /// Where the models of all files are.
