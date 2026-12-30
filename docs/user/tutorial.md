@@ -756,7 +756,7 @@ Point `er` at a directory of SwiftData `@Model` classes:
 swiftumlbridge er Sources/MyApp/Models/ --output consoleOnly
 ```
 
-The output is a PlantUML `@startuml` block with one `entity` per `@Model` class, plus a crow's-foot connector for each relationship, a property whose type is another `@Model` class:
+The output is a PlantUML `@startuml` block with one `entity` per `@Model` class, plus a crow's-foot connector for each relationship: a property whose type is a `@Model` class, drawn once together with its inverse:
 
 ```
 entity "Author" {
