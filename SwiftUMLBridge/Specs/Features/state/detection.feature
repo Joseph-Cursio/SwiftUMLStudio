@@ -1430,6 +1430,26 @@ Feature: A state machine is an enum property and the code that assigns it
         | done   |         |       |
         | error  |         |       |
 
+    # Today error is final, though load may leave it: its transition is drawn from the start marker, as its source isn't known.
+    # https://github.com/Joseph-Cursio/SwiftUMLStudio/issues/383
+    @wip
+    Scenario: A case isn't final when a transition whose source isn't known may leave it
+      Given the Swift source:
+        """swift
+        enum Phase { case idle, loading, error }
+        final class Job {
+            var phase: Phase = .idle
+            func load() { phase = .loading }
+            func fail() { phase = .error }
+        }
+        """
+      Then the candidate Job.Phase has low confidence
+      And its states are:
+        | state   | initial | final |
+        | idle    | yes     |       |
+        | loading |         |       |
+        | error   |         |       |
+
     Scenario: A transition from a final state to itself doesn't leave it
       Given the Swift source:
         """swift

@@ -11,13 +11,13 @@ A phrase is literal text with four parameters: `{int}`, `{float}`, `{word}` (any
 | Phrase | Means | Step definition |
 |---|---|---|
 | `Given the Swift source:` and a `"""swift` doc string | The one file that is read. Code that doesn't parse fails the step, as the parser would repair it and the scenario would be about the repaired code. Code that parses doesn't have to compile. | Adds a file called `Source.swift`. |
-| `Given the Swift file {string}:` and a `"""swift` doc string | One of several files, by name, read in the order of the scenario. | Adds a file of that name. |
+| `Given the Swift file {string}:` and a `"""swift` doc string | One of several files, by name, read in the order of the scenario. | Adds a file of that name, with its folders. The name can be a path, such as `Sources/Net/Client.swift`, that stays in the scenario's folder. |
 
 ## Configuration
 
 | Phrase | Means | Step definition |
 |---|---|---|
-| `Given the configuration:` and a `"""yaml` doc string | What the config file holds, as [the reference](../../docs/user/reference.md) describes it. The defaults stand for what it leaves out, except that a `relationships` block takes away the labels `inherits` and `conforms to` unless it gives them. `files.include` and `files.exclude` choose among the scenario's files. Only the steps on class diagrams and on which files are read use it. | Reads it with `ConfigurationProvider().loadConfiguration(at:)`, as `--config` does, so a value the CLI would refuse fails the step. A key the CLI doesn't know is ignored, as it is there. |
+| `Given the configuration:` and a `"""yaml` doc string | What the config file holds, as [the reference](../../docs/user/reference.md) describes it. The defaults stand for what it leaves out, except that a `relationships` block takes away the labels `inherits` and `conforms to` unless it gives them. `files.include` and `files.exclude` choose among the scenario's files in the steps on class diagrams and on which files are read. The steps on dependency graphs use only `elements.havingAccessLevel` and `elements.exclude`, as `deps` does. No other step uses the configuration. | Reads it with `ConfigurationProvider().loadConfiguration(at:)`, as `--config` does, so a value the CLI would refuse fails the step. A key the CLI doesn't know is ignored, as it is there. |
 
 ## State machines
 
@@ -33,10 +33,12 @@ The files are read at the first of these steps, by `StateMachineGenerator().find
 
 ## Class diagrams
 
-The diagram is `ClassDiagramGenerator().generateScript(for:with:)`'s, under the scenario's configuration. The steps compare its text, as `swiftumlbridge classdiagram --output consoleOnly` prints it, but only the lines that draw a relationship: `ClassDiagramText` takes out the boxes and the lines around them, and keeps every other line.
+The diagram is `ClassDiagramGenerator().generateScript(for:with:)`'s, under the scenario's configuration. The steps compare its text, as `swiftumlbridge classdiagram --output consoleOnly` prints it, and those on relationships only the lines that draw one: `ClassDiagramText` takes out the boxes and the lines around them, and keeps every other line.
 
 | Phrase | Means | Step definition |
 |---|---|---|
+| `Then the class diagram's boxes are:` and a table of `type`, `kind` and `member` | Every box with its members, in the order of the diagram: protocols first and extensions last. A box with nothing in it has one row, with no member. **member** is as PlantUML writes it, such as `-note : String?`, since Mermaid puts the type first. | `ClassBoxesText` reads both formats, and fails if they differ in the boxes with members, or in the names and signs of the members. |
+| `Then the class diagram mentions {string}` | Both formats have these words somewhere. Only for what has no other step. | Looks for the text. |
 | `Then the class diagram's relationships are:` and a doc string | Every relationship, a line each, in the order of the diagram: supertypes first, a protocol's before other types' and an extension's last, then nested types, then the types extensions extend. PlantUML and Mermaid both write exactly these lines. | Compares both formats, PlantUML first. |
 | `Then the PlantUML class diagram's relationships are:` and a doc string | The same for PlantUML alone, where the two differ. An empty doc string means there are none. | Compares PlantUML. |
 | `Then the Mermaid class diagram's relationships are:` and a doc string | The same for Mermaid alone. | Compares Mermaid. |
@@ -68,6 +70,41 @@ The diagram is `ERDiagramGenerator().generateScript(for:with:)`'s, as `swiftumlb
 | `Then the ER diagram has no relationships` | Neither format has a relationship. | Both lists are empty. |
 | `Then the PlantUML ER diagram is:` and a doc string | The whole text, line by line. | Compares PlantUML. |
 | `Then the Mermaid ER diagram is:` and a doc string | The same for Mermaid. | Compares Mermaid. |
+
+## Core Data models
+
+| Phrase | Means | Step definition |
+|---|---|---|
+| `Given the Core Data model {string}:` and a `"""xml` doc string | A model that Xcode's editor saved, called something like `School.xcdatamodeld`, with one version, whose `contents` file is the doc string. The steps on ER diagrams read it. | Writes the bundle, and passes its path. XML that isn't well formed fails the step, as the command would leave the model out. |
+
+## Activity diagrams
+
+The diagram is `ActivityDiagramGenerator().generateScript(for:entryType:entryMethod:with:)`'s, as `swiftumlbridge activity --entry` prints it. `ActivityDiagramText` reads both formats.
+
+| Phrase | Means | Step definition |
+|---|---|---|
+| `Then the ways through {word} are:` and a table of `from`, `to` and `when` | Every arrow, by what the steps it joins say, in the order of the steps in the source, with two exceptions: a `join` comes before the steps that lead to it, and the condition of a `repeat` before its body. `start` and `end` are the method's, and `fork` and `join` are the bars around what runs at the same time. A place where branches meet says nothing, so it is left out: what comes before it goes to what comes after. One that nothing leads to has a row with an empty **from**. **when** is what the arrow says, and can be left out only when no arrow says anything. | Fails if there is no such entry point, if the formats differ, or if either has a line that isn't known. |
+
+## Dependency graphs
+
+The graph is `DependencyGraphGenerator().generateScript(for:mode:with:)`'s, under the scenario's configuration, as `swiftumlbridge deps` prints it, or `deps --modules`. `DependencyGraphText` reads PlantUML and then Mermaid.
+
+| Phrase | Means | Step definition |
+|---|---|---|
+| `Then the dependencies between types are:` and a table of `from`, `to` and `kind` | Every arrow, in the order of the graph. **kind** is `inherits` or `conforms`, which only PlantUML writes. | Compares the arrows in both formats. |
+| `Then there are no dependencies between types` | The graph has no arrow. | Both lists are empty. |
+| `Then the dependencies between modules are:` and a table of `from` and `to` | Every arrow, in the order of the graph. | Compares the arrows in both formats. |
+| `Then the types on a cycle are {string}` and `Then the modules on a cycle are {string}` | Every one that the graph marks, sorted, with commas between. | PlantUML's note, and the nodes that Mermaid colours. |
+| `Then no types are on a cycle` and `Then no modules are on a cycle` | The graph marks nothing. | Both lists are empty. |
+
+## Component diagrams
+
+The scenario's files are a package, with a `Package.swift`, which `SPMPackageReader.describe(at:)` reads by running `swift package describe`. The diagram is `ComponentDiagramGenerator().generateScript(forPackage:packageRoot:with:)`'s, as `swiftumlbridge component --package` prints it.
+
+| Phrase | Means | Step definition |
+|---|---|---|
+| `Then the components are:` and a table of `component`, `kind` and `provides` | Every box, in the order of the diagram. **kind** is `library` or `executable`, which only PlantUML writes. **provides** is the types in the box, with commas between. | Fails if the formats differ in more than the kinds. |
+| `Then the dependencies between components are:` and a table of `from` and `to` | Every arrow, in the order of the diagram. | Compares both formats, PlantUML first. |
 
 ## Files
 
