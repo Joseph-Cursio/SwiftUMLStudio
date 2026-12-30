@@ -11,7 +11,10 @@ enum BridgeSteps {
         try defineStateAndTransitionSteps(in: &registry)
         try defineClassDiagramSteps(in: &registry)
         try defineSequenceSteps(in: &registry)
+        try defineActivitySteps(in: &registry)
         try defineEntitySteps(in: &registry)
+        try defineDependencySteps(in: &registry)
+        try defineComponentSteps(in: &registry)
         try defineFileSteps(in: &registry)
         return registry
     }
@@ -114,6 +117,27 @@ enum BridgeSteps {
         for (name, format) in textFormats {
             try registry.define("the \(name) class diagram's relationships are:") { world, context in
                 try check(world.classDiagram(in: format), named: name, has: context.docString().content)
+            }
+        }
+        try registry.define("the class diagram's boxes are:") { world, context in
+            let (plantUML, mermaid) = try (world.classDiagram(in: .plantuml), world.classDiagram(in: .mermaid))
+            try check(
+                ClassBoxesText(plantUML: plantUML.text, mermaid: mermaid.text).rows(),
+                against: context.dataTable(),
+                columns: [
+                    Column("type") { $0.type },
+                    Column("kind") { $0.kind },
+                    Column("member") { $0.member },
+                ],
+                what: "The boxes"
+            )
+        }
+        try registry.define("the class diagram mentions {string}") { world, context in
+            try context.expectNothingBelow()
+            for (name, format) in textFormats {
+                let words = try context.text(at: 0)
+                let text = try world.classDiagram(in: format).text
+                try expect(text.contains(words), "\(name) has no \"\(words)\".")
             }
         }
         try registry.define("the class diagram has no relationships") { world, context in

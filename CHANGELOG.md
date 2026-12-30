@@ -109,6 +109,12 @@ do not.
   `files.include` / `files.exclude` leave in. Writing them turned up bugs,
   which are `@wip` scenarios, and open questions, which are `@undecided`
   (#336–#343).
+- **A page says what the project is for, and what is missing** (#366).
+  `SwiftUMLBridge/Specs/OUTCOMES.md` lists ten things someone should be able
+  to do, the features that serve each, what falls short, and what to work on
+  next. Eight new features cover activity, dependency and component diagrams,
+  what is in a class diagram's boxes, and ER diagrams of Core Data, GRDB and
+  SQLite.swift. Writing them turned up more bugs and questions (#367–#397).
 - **Wall-clock time limits are checked only off CI** (#237). Eight limits
   in `SupertypeEdgeKindCertaintyTests`, `AliasSpelledExtensionScopeTests`
   and `NestedSquareBracketTests` read the wall clock, which counts time

@@ -77,8 +77,7 @@ extension BridgeWorld {
         try expect(!paths.isEmpty, "The scenario lists no files.")
         try expect(Set(paths.map { $0.lowercased() }).count == paths.count, "The scenario lists a file twice.")
         for path in paths {
-            let isInside = !path.hasPrefix("/") && !path.isEmpty && !path.components(separatedBy: "/").contains("..")
-            try expect(isInside, "\"\(path)\" isn't the path of a file in the working directory.")
+            try expect(Self.isInside(path), "\"\(path)\" isn't the path of a file in the working directory.")
         }
         listedFiles = paths
     }
